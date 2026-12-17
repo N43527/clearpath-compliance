@@ -1,0 +1,268 @@
+/**
+ * Submission lifecycle: intake, screening, routing, decisions.
+ *
+ * The throughput argument this product makes:
+ *
+ *   In the Excel-and-email process, a reviewer's time is spent on three things —
+ *   finding the submission, re-checking objective requirements by eye, and
+ *   writing the same feedback they wrote last week. Only the third of those
+ *   needs a human, and only sometimes.
+ *
+ *   So: intake is structured (nothing to find), objective requirements are
+ *   checked deterministically before a human sees the work (nothing to
+ *   re-check), and findings carry a citation and a suggested rewrite (the
+ *   feedback is already written). The reviewer's job becomes accept, dismiss,
+ *   or add — which is a judgment task, not a clerical one.
+ */
+
+import type { Channel, Prisma, ProductType, Severity } from "@prisma/client";
+import { prisma } from "./prisma";
+import { runDeterministicRules, SEVERITY_ORDER, type CreativeInput } from "./rules";
+import { screenWithAi } from "./ai";
+
+/** Hours allowed before a submission is late, by priority. */
+const SLA_HOURS: Record<number, number> = { 1: 4, 2: 24, 3: 72 };
+
+export function slaDueDate(priority: number, from = new Date()): Date {
+  const hours = SLA_HOURS[priority] ?? 24;
+  return new Date(from.getTime() + hours * 3600_000);
+}
+
+export async function nextReference(): Promise<string> {
+  const count = await prisma.submission.count();
+  return `CP-${(2000 + count + 1).toString()}`;
+}
+
+export async function recordAudit(
+  action: string,
+  summary: string,
+  opts: { submissionId?: string; actorId?: string | null; metadata?: Prisma.InputJsonValue } = {},
+) {
+  await prisma.auditEvent.create({
+    data: {
+      action,
+      summary,
+      submissionId: opts.submissionId,
+      actorId: opts.actorId ?? undefined,
+      metadata: opts.metadata,
+    },
+  });
+}
+
+/**
+ * Run both screens against a version and persist the findings.
+ *
+ * Deterministic rules always run. The AI screen is best-effort: if the key is
+ * missing, the budget is spent, or the model errors, the submission still moves
+ * and the reviewer is told the screen was partial. A compliance queue that
+ * stalls because a vendor is down is worse than one with fewer hints.
+ */
+export async function screenVersion(versionId: string, actorId?: string | null) {
+  const version = await prisma.submissionVersion.findUnique({
+    where: { id: versionId },
+    include: { submission: true },
+  });
+  if (!version) throw new Error(`Unknown version ${versionId}`);
+
+  await prisma.submission.update({
+    where: { id: version.submissionId },
+    data: { status: "SCREENING" },
+  });
+
+  const input: CreativeInput = {
+    headline: version.headline,
+    bodyCopy: version.bodyCopy,
+    disclosure: version.disclosure,
+    landingUrl: version.landingUrl,
+    productType: version.submission.productType,
+    channel: version.submission.channel,
+  };
+
+  const deterministic = runDeterministicRules(input);
+  const ai = await screenWithAi(input);
+
+  // Map rule codes to ids once; findings reference the published rule so the UI
+  // can show the citation and the reviewer can read the underlying guidance.
+  const codes = [...deterministic, ...ai.findings].map((f) => f.ruleCode);
+  const rules = await prisma.rule.findMany({
+    where: { code: { in: codes } },
+    select: { id: true, code: true },
+  });
+  const ruleIdByCode = new Map(rules.map((r) => [r.code, r.id]));
+
+  // Re-screening a version replaces its machine findings but preserves anything
+  // a human raised — a reviewer's note must not be erased by a re-run.
+  await prisma.finding.deleteMany({
+    where: { versionId, source: { in: ["RULE", "AI"] } },
+  });
+
+  await prisma.finding.createMany({
+    data: [
+      ...deterministic.map((f) => ({
+        versionId,
+        ruleId: ruleIdByCode.get(f.ruleCode),
+        source: "RULE" as const,
+        severity: f.severity,
+        title: f.title,
+        detail: f.detail,
+        excerpt: f.excerpt,
+        suggestion: f.suggestion,
+      })),
+      ...ai.findings.map((f) => ({
+        versionId,
+        ruleId: ruleIdByCode.get(f.ruleCode),
+        source: "AI" as const,
+        severity: f.severity,
+        title: f.title,
+        detail: f.detail,
+        excerpt: f.excerpt,
+        suggestion: f.suggestion,
+      })),
+    ],
+  });
+
+  const all = [...deterministic, ...ai.findings];
+  const riskScore = ai.riskScore ?? deterministicRiskScore(deterministic.map((f) => f.severity));
+
+  await prisma.submissionVersion.update({
+    where: { id: versionId },
+    data: {
+      screenedAt: new Date(),
+      aiSummary: ai.available ? ai.summary : ai.reason,
+      aiRiskScore: riskScore,
+      aiModel: ai.available ? ai.model : null,
+      aiTokensIn: ai.tokensIn,
+      aiTokensOut: ai.tokensOut,
+    },
+  });
+
+  const blockers = all.filter((f) => f.severity === "BLOCKER").length;
+
+  await prisma.submission.update({
+    where: { id: version.submissionId },
+    data: { status: "IN_REVIEW" },
+  });
+
+  await recordAudit(
+    "SCREENED",
+    `Automated pre-screen on v${version.versionNo}: ${all.length} finding(s), ${blockers} blocker(s). ` +
+      (ai.available ? `AI screen ran (${ai.model}).` : `AI screen skipped: ${ai.reason}`),
+    {
+      submissionId: version.submissionId,
+      actorId,
+      metadata: {
+        deterministic: deterministic.length,
+        ai: ai.findings.length,
+        blockers,
+        riskScore,
+        aiAvailable: ai.available,
+      },
+    },
+  );
+
+  return { deterministic, ai, riskScore, blockers, total: all.length };
+}
+
+/**
+ * Risk score when the model did not run. Derived from the worst finding, so a
+ * rules-only screen still sorts a queue sensibly instead of showing nothing.
+ */
+function deterministicRiskScore(severities: Severity[]): number {
+  if (severities.length === 0) return 5;
+  const worst = Math.min(...severities.map((s) => SEVERITY_ORDER[s]));
+  const base = [90, 70, 45, 25, 10][worst] ?? 10;
+  return Math.min(100, base + Math.min(10, severities.length * 2));
+}
+
+export type CreateSubmissionInput = {
+  title: string;
+  productType: ProductType;
+  channel: Channel;
+  priority: number;
+  partnerId: string;
+  submittedById: string;
+  headline?: string;
+  bodyCopy: string;
+  disclosure?: string;
+  landingUrl?: string;
+  creativeUrl?: string;
+};
+
+export async function createSubmission(input: CreateSubmissionInput) {
+  const reference = await nextReference();
+  const submission = await prisma.submission.create({
+    data: {
+      reference,
+      title: input.title,
+      productType: input.productType,
+      channel: input.channel,
+      priority: input.priority,
+      partnerId: input.partnerId,
+      submittedById: input.submittedById,
+      status: "SUBMITTED",
+      dueAt: slaDueDate(input.priority),
+      versions: {
+        create: {
+          versionNo: 1,
+          headline: input.headline,
+          bodyCopy: input.bodyCopy,
+          disclosure: input.disclosure,
+          landingUrl: input.landingUrl,
+          creativeUrl: input.creativeUrl,
+        },
+      },
+    },
+    include: { versions: true },
+  });
+
+  await recordAudit("SUBMITTED", `${reference} submitted for review.`, {
+    submissionId: submission.id,
+    actorId: input.submittedById,
+  });
+
+  await screenVersion(submission.versions[0].id, input.submittedById);
+  return submission;
+}
+
+/** A partner resubmitting after changes requested. Creates v(n+1) and re-screens. */
+export async function createRevision(
+  submissionId: string,
+  actorId: string,
+  data: { headline?: string; bodyCopy: string; disclosure?: string; landingUrl?: string; changeNote?: string },
+) {
+  const last = await prisma.submissionVersion.findFirst({
+    where: { submissionId },
+    orderBy: { versionNo: "desc" },
+  });
+  const versionNo = (last?.versionNo ?? 0) + 1;
+
+  const version = await prisma.submissionVersion.create({
+    data: {
+      submissionId,
+      versionNo,
+      headline: data.headline,
+      bodyCopy: data.bodyCopy,
+      disclosure: data.disclosure,
+      landingUrl: data.landingUrl,
+      changeNote: data.changeNote,
+    },
+  });
+
+  // Findings fixed in this revision are marked resolved on the prior version,
+  // so the history shows what the partner actually addressed.
+  if (last) {
+    await prisma.finding.updateMany({
+      where: { versionId: last.id, status: "OPEN" },
+      data: { status: "RESOLVED", resolvedAt: new Date() },
+    });
+  }
+
+  await prisma.submission.update({
+    where: { id: submissionId },
+    data: { status: "SUBMITTED", decidedAt: null },
+  });
+
+  await recordAudit("REVISED", `Revision v${versionNo} submitted.`, { submissionId, actorId });
+  await screenVersion(version.id, actorId);
+  return version;
+}

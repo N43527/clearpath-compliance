@@ -83,9 +83,38 @@ function firstMatch(text: string, re: RegExp): string | undefined {
   return text.slice(i, Math.min(text.length, (m.index ?? 0) + m[0].length + 40)).trim();
 }
 
-// A rate expressed as a percentage, e.g. "6.99%", "from 5.5 %".
-const RATE_RE = /\b\d{1,2}(?:\.\d{1,3})?\s?%/;
+// A percentage figure, e.g. "6.99%", "from 5.5 %".
+const PERCENT_RE = /\b\d{1,2}(?:\.\d{1,3})?\s?%/g;
 const APR_RE = /\bAPR\b|annual percentage rate/i;
+
+/**
+ * Reg Z 1026.24(c) is triggered by a "rate of finance charge" — a rate the
+ * consumer PAYS. A rewards percentage the consumer EARNS is not one, so
+ * "2% cash back" must not be flagged as a missing-APR violation. Flagging it
+ * would train reviewers to ignore the rule, which is worse than not having it.
+ *
+ * Classification is by the words immediately around the figure, and cost words
+ * win over reward words. That ordering matters: "2% cash back ... and a 0%
+ * intro rate" contains both, and the 0% is still a cost of credit. A window
+ * wide enough to see the whole sentence would let the reward language suppress
+ * a real violation, which is the more expensive mistake of the two.
+ */
+const COST_CONTEXT = /(?:\bAPR\b|interest|finance charge|\brates?\b|\bintro\b|\bvariable\b|\bfixed\b|borrow)/i;
+const REWARD_CONTEXT = /(?:cash\s?-?back|back on|rewards?|points?|\bAPY\b|\bearn\b|bonus|\bsavings?\b)/i;
+
+/** Returns the first percentage that reads as a cost of credit, or undefined. */
+function financeChargeRate(text: string): string | undefined {
+  for (const m of text.matchAll(PERCENT_RE)) {
+    const at = m.index ?? 0;
+    const before = text.slice(Math.max(0, at - 30), at);
+    const after = text.slice(at + m[0].length, Math.min(text.length, at + m[0].length + 30));
+    const near = `${before} ${after}`;
+    if (COST_CONTEXT.test(near)) return m[0];   // explicitly a cost of credit
+    if (REWARD_CONTEXT.test(near)) continue;    // a reward the consumer earns
+    return m[0];                                // unlabelled: treat as a cost, and flag
+  }
+  return undefined;
+}
 
 export const RULES: RuleDef[] = [
   // ---------------------------------------------------------------- Reg Z
@@ -101,12 +130,13 @@ export const RULES: RuleDef[] = [
     deterministic: true,
     check: (c) => {
       const text = fullText(c);
-      if (!RATE_RE.test(text)) return null;      // no rate advertised, rule not triggered
+      const rate = financeChargeRate(text);
+      if (!rate) return null;                    // no cost-of-credit rate advertised
       if (APR_RE.test(text)) return null;        // APR present somewhere
       return {
         detail:
           "The creative advertises a percentage rate but never uses the term APR or 'annual percentage rate'. Reg Z requires any advertised rate of finance charge to be expressed as an APR.",
-        excerpt: firstMatch(text, RATE_RE),
+        excerpt: firstMatch(text, new RegExp(rate.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))),
         suggestion:
           "Restate the rate as an APR, e.g. 'Rates from 6.99% APR', and confirm the figure is the annual percentage rate rather than a simple interest rate.",
       };
@@ -245,7 +275,7 @@ export const RULES: RuleDef[] = [
     deterministic: true,
     check: (c) => {
       const text = fullText(c);
-      if (/NMLS\s*(?:ID|#|No\.?)?\s*:?\s*\d{3,}/i.test(text)) return null;
+      if (/NMLS\b[\s:#]*(?:ID|No\.?|Unique\s+Identifier)?[\s:#]*\d{3,}/i.test(text)) return null;
       return {
         detail: "No NMLS unique identifier is displayed in a mortgage-product creative.",
         suggestion: "Add 'NMLS ID #XXXXXXX' to the disclosure block.",
