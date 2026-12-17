@@ -59,14 +59,20 @@ export default async function SignIn({
           CP
         </div>
         <h1 className="text-xl font-semibold text-slate-900">ClearPath Compliance</h1>
-        <p className="mx-auto mt-2 max-w-xl text-sm text-slate-600">
-          ClearPath Financial markets loans and credit cards online and through affiliate partners. Every ad has to
-          clear compliance review before it runs — today that happens in Excel and email, and it is the thing
-          slowing marketing down.
+        <p className="mx-auto mt-2 max-w-2xl text-sm text-slate-600">
+          <span className="font-medium text-slate-800">ClearPath Financial is a lender.</span> It also pays
+          affiliate partners — comparison sites like RateScout and LendingCompare — to advertise its loans and
+          credit cards on their own websites. When an affiliate writes something misleading about a ClearPath
+          product, <span className="font-medium text-slate-800">the regulator fines ClearPath</span>, not the
+          affiliate.
         </p>
-        <p className="mx-auto mt-2 max-w-xl text-sm text-slate-500">
-          This replaces that process: structured intake, an automated screen against 20 published rules that runs
-          before a human opens anything, and a decision trail an examiner could read.
+        <p className="mx-auto mt-2 max-w-2xl text-sm text-slate-600">
+          So every ad is reviewed and approved before it runs. Today that happens in Excel and email, across
+          hundreds of submissions and endless revision round-trips, and it is the thing slowing marketing down.
+        </p>
+        <p className="mx-auto mt-2 max-w-2xl text-sm text-slate-500">
+          This replaces that: structured intake, an automated screen against 20 published rules that runs before
+          a human opens anything, versioned revisions, and a decision trail an examiner could read.
         </p>
       </div>
 
