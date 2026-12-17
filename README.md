@@ -63,6 +63,14 @@ Publishing the rules with citations moves work left: the partner fixes it before
 submitting and the reviewer never sees it. That is throughput that costs zero
 reviewer time.
 
+**Self-service pre-check.** A partner pastes their copy and gets the findings in
+under a second — citation, offending excerpt, suggested rewrite — with no
+submission record created, no reviewer assigned and no SLA clock started. This
+is the feature I would argue hardest for: everything else makes a review faster,
+this one removes reviews from the queue entirely. The highest-leverage review is
+the one that never happens. It runs the identical engine, not an approximation,
+so a partner cannot be told one thing here and another at review.
+
 **Partner trust scores, derived from outcomes.** Scrutiny should not be uniform.
 A partner whose last twenty submissions were clean does not need the same
 attention as one shipping guaranteed-approval copy. Computed from history, not
@@ -90,6 +98,11 @@ regulation at review time.
 spent, or the model errors, the submission still moves and the reviewer is told
 the screen was partial. A compliance queue that stalls because a vendor is down
 is worse than one with fewer hints.
+
+**Why pre-check is deterministic-only.** It is a surface a partner can hit
+repeatedly while iterating on copy, and billing a model call per fix cycle is the
+wrong trade. The rules are the part a partner can act on anyway — a
+net-impression judgment needs a reviewer.
 
 **Why there is a hard call budget.** A demo click-loop cannot produce a surprise
 bill. Results are cached per version, so re-opening a submission never re-bills

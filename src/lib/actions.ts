@@ -282,3 +282,41 @@ async function updateTrustScore(submissionId: string) {
 
   await prisma.partner.update({ where: { id: sub.partnerId }, data: { trustScore: score } });
 }
+
+/**
+ * Run the screens without creating anything.
+ *
+ * Deliberately deterministic-only: this is an unauthenticated-cost surface a
+ * partner can hit repeatedly, and billing a model call per keystroke-fix cycle
+ * would be the wrong trade. The rules are the part a partner can act on anyway
+ * — a net-impression judgment needs a reviewer.
+ */
+export async function precheck(input: {
+  productType: "PERSONAL_LOAN" | "CREDIT_CARD" | "MORTGAGE_PREQUAL";
+  channel: "PAID_SEARCH" | "PAID_SOCIAL" | "DISPLAY" | "EMAIL" | "SMS" | "AFFILIATE_LANDING_PAGE";
+  headline: string;
+  bodyCopy: string;
+  disclosure: string;
+}) {
+  await requireUser();
+  const { runDeterministicRules, RULES_BY_CODE, SEVERITY_ORDER } = await import("./rules");
+
+  const raw = runDeterministicRules({
+    headline: input.headline || null,
+    bodyCopy: input.bodyCopy,
+    disclosure: input.disclosure || null,
+    landingUrl: null,
+    productType: input.productType,
+    channel: input.channel,
+  });
+
+  const findings = raw
+    .map((f) => ({ ...f, citation: RULES_BY_CODE.get(f.ruleCode)?.citation ?? "" }))
+    .sort((a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity]);
+
+  const blockers = findings.filter((f) => f.severity === "BLOCKER").length;
+  const worst = findings.length ? Math.min(...findings.map((f) => SEVERITY_ORDER[f.severity])) : 99;
+  const riskScore = findings.length === 0 ? 5 : Math.min(100, ([90, 70, 45, 25, 10][worst] ?? 10) + findings.length * 2);
+
+  return { findings, blockers, riskScore, productType: input.productType, channel: input.channel };
+}
