@@ -47,20 +47,35 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
     }),
   ],
   callbacks: {
-    async jwt({ token, user }) {
-      // On sign-in, and on every refresh, pull the authoritative role from the
-      // database rather than trusting whatever was minted into the token.
-      const email = user?.email ?? token.email;
-      if (email) {
-        const db = await prisma.user.findUnique({
-          where: { email },
-          select: { id: true, role: true, partnerId: true, name: true },
-        });
-        if (db) {
-          token.sub = db.id;
-          token.role = db.role;
-          token.partnerId = db.partnerId;
-          token.name = db.name;
+    async jwt({ token, user, trigger }) {
+      // Role is read from the database on sign-in and then re-checked at most
+      // every ROLE_TTL. The previous version queried on every refresh, which
+      // meant a user lookup on literally every request — and with the app and
+      // database in different regions that was a cross-country round trip
+      // before any page could render.
+      //
+      // The trade is that a role change takes up to ROLE_TTL to take effect
+      // rather than being instant. For a four-role internal tool that is the
+      // right side of the trade; for anything with privilege escalation risk
+      // it would not be.
+      const ROLE_TTL = 5 * 60 * 1000;
+      const now = Date.now();
+      const stale = !token.roleCheckedAt || now - (token.roleCheckedAt as number) > ROLE_TTL;
+
+      if (user || trigger === "update" || stale) {
+        const email = user?.email ?? token.email;
+        if (email) {
+          const db = await prisma.user.findUnique({
+            where: { email },
+            select: { id: true, role: true, partnerId: true, name: true },
+          });
+          if (db) {
+            token.sub = db.id;
+            token.role = db.role;
+            token.partnerId = db.partnerId;
+            token.name = db.name;
+            token.roleCheckedAt = now;
+          }
         }
       }
       return token;

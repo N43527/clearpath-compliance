@@ -54,7 +54,7 @@ export default async function Queue({
 
   const OPEN_STATUSES = ["SUBMITTED", "SCREENING", "IN_REVIEW", "CHANGES_REQUESTED"];
 
-  const [submissions, partners] = await Promise.all([
+  const [submissions, partners, approved] = await Promise.all([
     prisma.submission.findMany({
       where: {
         status: sp.status ? ({ equals: sp.status } as never) : ({ in: OPEN_STATUSES } as never),
@@ -73,6 +73,7 @@ export default async function Queue({
       take: 200,
     }),
     prisma.partner.findMany({ orderBy: { name: "asc" } }),
+    prisma.submission.count({ where: { status: "APPROVED" } }),
   ]);
 
   let rows = submissions.map((s) => {
@@ -118,7 +119,6 @@ export default async function Queue({
   const overdueCount = rows.filter((r) => r.overdue).length;
   const blockerCount = rows.reduce((n, r) => n + r.blockers, 0);
   const unassigned = rows.filter((r) => !r.s.assignedToId).length;
-  const approved = await prisma.submission.count({ where: { status: "APPROVED" } });
 
   const qs = (over: Record<string, string | undefined>) => {
     const p = new URLSearchParams();
