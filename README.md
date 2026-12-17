@@ -3,7 +3,7 @@
 Marketing compliance review for a consumer lender. Replaces an Excel-and-email
 review process that bottlenecks marketing throughput.
 
-**Live:** _(deployed URL)_ · **Stack:** Next.js 16, Postgres (Neon), Prisma, Auth.js, Tailwind, Claude Haiku
+**Live:** https://clearpath-compliance-omega.vercel.app · **Stack:** Next.js 16, Postgres (Neon), Prisma, Auth.js, Tailwind, Claude Haiku
 
 ---
 
