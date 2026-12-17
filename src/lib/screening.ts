@@ -122,7 +122,16 @@ export async function screenVersion(versionId: string, actorId?: string | null) 
   });
 
   const all = [...deterministic, ...ai.findings];
-  const riskScore = ai.riskScore ?? deterministicRiskScore(deterministic.map((f) => f.severity));
+  // Risk score. The model's number is a judgment about net impression; the
+  // deterministic findings are facts. So the deterministic score is a FLOOR,
+  // never something the model can talk down.
+  //
+  // This was a real bug: letting ai.riskScore replace the deterministic score
+  // put a submission with four blockers (72) below one with none (72), and a
+  // submission with a blocker at 15. Since the queue sorts by risk, that
+  // silently inverted triage — the exact thing the product claims to fix.
+  const floor = deterministicRiskScore(deterministic.map((f) => f.severity));
+  const riskScore = ai.riskScore === null ? floor : Math.max(floor, ai.riskScore);
 
   await prisma.submissionVersion.update({
     where: { id: versionId },

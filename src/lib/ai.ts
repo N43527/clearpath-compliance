@@ -127,16 +127,26 @@ export async function screenWithAi(input: CreativeInput): Promise<AiScreenResult
     }
 
     // Discard any finding citing a rule we do not publish. The model does not
-    // get to expand the rule library at review time.
+    // get to expand the rule library at review time. Also collapse duplicates:
+    // the model sometimes raises the same rule twice with different wording,
+    // and a reviewer seeing the same issue listed twice reads it as sloppiness.
+    const seenCodes = new Set<string>();
     const findings: EngineFinding[] = (parsed.findings ?? [])
       .flatMap((f) => {
         const code = f?.ruleCode;
         if (typeof code !== "string") return [];
         const rule = RULES_BY_CODE.get(code);
         if (!rule) return [];
+        if (seenCodes.has(code)) return [];
+        seenCodes.add(code);
         return [{
           ruleCode: code,
-          severity: isSeverity(f.severity) ? f.severity : rule.severity,
+          // The published library sets the ceiling. The model may downgrade a
+          // finding's severity for a mild case, but it may not escalate past
+          // what the rule declares — otherwise a judgment call could become a
+          // BLOCKER and gate approval on the model's opinion alone, which is
+          // not a decision a model should get to make.
+          severity: capSeverity(isSeverity(f.severity) ? f.severity : rule.severity, rule.severity),
           title: f.title?.slice(0, 200) || rule.title,
           detail: f.detail || rule.guidance,
           excerpt: f.excerpt || undefined,
@@ -179,6 +189,22 @@ function parseJson(text: string): { riskScore?: number; summary?: string; findin
   } catch {
     return null;
   }
+}
+
+const SEVERITY_RANK: Record<EngineFinding["severity"], number> = {
+  BLOCKER: 0,
+  HIGH: 1,
+  MEDIUM: 2,
+  LOW: 3,
+  INFO: 4,
+};
+
+/** Never more severe than the rule allows; less severe is fine. */
+function capSeverity(
+  proposed: EngineFinding["severity"],
+  ceiling: EngineFinding["severity"],
+): EngineFinding["severity"] {
+  return SEVERITY_RANK[proposed] < SEVERITY_RANK[ceiling] ? ceiling : proposed;
 }
 
 function isSeverity(v: unknown): v is EngineFinding["severity"] {

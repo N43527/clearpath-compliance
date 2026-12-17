@@ -534,8 +534,8 @@ export const RULES: RuleDef[] = [
     title: "Disclosure not clear and conspicuous",
     citation: "12 CFR 1026.24(b)",
     guidance:
-      "Disclosures must be clear and conspicuous. Consider whether the disclosure is readable plain language or a dense block that buries the material terms.",
-    severity: "LOW",
+      "Disclosures must be clear and conspicuous. Raise this ONLY where the disclosure is genuinely hard to use — material terms buried in an unbroken wall of text, or contradicting the headline. Do not raise it merely because a disclosure is long or formal; compliant disclosures are usually both. An advisory note on every submission is noise, and noise is what stops reviewers reading findings at all.",
+    severity: "INFO",
     productTypes: ALL_PRODUCTS,
     channels: ALL_CHANNELS,
     deterministic: false,
