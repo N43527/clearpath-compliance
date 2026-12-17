@@ -1,0 +1,284 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import { z } from "zod";
+import { auth } from "@/auth";
+import { prisma } from "./prisma";
+import { createRevision, createSubmission, recordAudit, screenVersion } from "./screening";
+import type { Decision, Role } from "@prisma/client";
+
+async function requireUser(roles?: Role[]) {
+  const session = await auth();
+  if (!session?.user) redirect("/signin");
+  if (roles && !roles.includes(session.user.role)) {
+    throw new Error("You do not have permission to perform this action.");
+  }
+  return session.user;
+}
+
+const submissionSchema = z.object({
+  title: z.string().min(3).max(200),
+  productType: z.enum(["PERSONAL_LOAN", "CREDIT_CARD", "MORTGAGE_PREQUAL"]),
+  channel: z.enum(["PAID_SEARCH", "PAID_SOCIAL", "DISPLAY", "EMAIL", "SMS", "AFFILIATE_LANDING_PAGE"]),
+  priority: z.coerce.number().int().min(1).max(3),
+  headline: z.string().max(300).optional(),
+  bodyCopy: z.string().min(10, "Body copy is required"),
+  disclosure: z.string().optional(),
+  landingUrl: z.string().url().optional().or(z.literal("")),
+  partnerId: z.string().optional(),
+});
+
+export async function submitCreative(formData: FormData) {
+  const user = await requireUser();
+  const parsed = submissionSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) {
+    const msg = parsed.error.issues.map((i) => i.message).join("; ");
+    redirect(`/submissions/new?error=${encodeURIComponent(msg)}`);
+  }
+  const d = parsed.data;
+
+  // A partner can only ever submit on behalf of their own organisation. Staff
+  // choose. This is enforced here, not in the form, because the form is
+  // client-side and the server is the only thing that actually decides.
+  let partnerId = user.partnerId ?? undefined;
+  if (user.role !== "PARTNER") partnerId = d.partnerId || undefined;
+  if (!partnerId) {
+    const fallback = await prisma.partner.findFirst({ orderBy: { name: "asc" } });
+    partnerId = fallback?.id;
+  }
+  if (!partnerId) throw new Error("No partner organisation available to submit under.");
+
+  const submission = await createSubmission({
+    title: d.title,
+    productType: d.productType,
+    channel: d.channel,
+    priority: d.priority,
+    partnerId,
+    submittedById: user.id,
+    headline: d.headline || undefined,
+    bodyCopy: d.bodyCopy,
+    disclosure: d.disclosure || undefined,
+    landingUrl: d.landingUrl || undefined,
+  });
+
+  revalidatePath("/queue");
+  revalidatePath("/submissions");
+  redirect(`/submissions/${submission.id}`);
+}
+
+export async function reviseCreative(submissionId: string, formData: FormData) {
+  const user = await requireUser();
+  const bodyCopy = String(formData.get("bodyCopy") ?? "");
+  if (bodyCopy.trim().length < 10) throw new Error("Body copy is required.");
+
+  await createRevision(submissionId, user.id, {
+    headline: String(formData.get("headline") ?? "") || undefined,
+    bodyCopy,
+    disclosure: String(formData.get("disclosure") ?? "") || undefined,
+    landingUrl: String(formData.get("landingUrl") ?? "") || undefined,
+    changeNote: String(formData.get("changeNote") ?? "") || undefined,
+  });
+
+  revalidatePath(`/submissions/${submissionId}`);
+  revalidatePath("/queue");
+}
+
+export async function claimSubmission(submissionId: string) {
+  const user = await requireUser(["REVIEWER", "MANAGER", "ADMIN"]);
+  const existing = await prisma.submission.findUnique({
+    where: { id: submissionId },
+    select: { firstTouchAt: true, reference: true },
+  });
+
+  await prisma.submission.update({
+    where: { id: submissionId },
+    data: {
+      assignedToId: user.id,
+      // firstTouchAt is set once and never overwritten — it measures how long a
+      // submission waited for a human, which is the number a manager needs.
+      firstTouchAt: existing?.firstTouchAt ?? new Date(),
+    },
+  });
+
+  await recordAudit("ASSIGNED", `${existing?.reference} claimed by ${user.name ?? user.email}.`, {
+    submissionId,
+    actorId: user.id,
+  });
+  revalidatePath("/queue");
+  revalidatePath(`/submissions/${submissionId}`);
+}
+
+export async function assignSubmission(submissionId: string, reviewerId: string) {
+  const user = await requireUser(["MANAGER", "ADMIN"]);
+  const reviewer = await prisma.user.findUnique({ where: { id: reviewerId }, select: { name: true, email: true } });
+  await prisma.submission.update({
+    where: { id: submissionId },
+    data: { assignedToId: reviewerId },
+  });
+  await recordAudit("ASSIGNED", `Assigned to ${reviewer?.name ?? reviewer?.email}.`, {
+    submissionId,
+    actorId: user.id,
+  });
+  revalidatePath("/queue");
+  revalidatePath(`/submissions/${submissionId}`);
+}
+
+export async function decide(submissionId: string, formData: FormData) {
+  const user = await requireUser(["REVIEWER", "MANAGER", "ADMIN"]);
+  const decision = String(formData.get("decision") ?? "") as Decision;
+  if (!["APPROVE", "REQUEST_CHANGES", "REJECT"].includes(decision)) {
+    throw new Error("Unknown decision.");
+  }
+  const notes = String(formData.get("notes") ?? "") || undefined;
+
+  const version = await prisma.submissionVersion.findFirst({
+    where: { submissionId },
+    orderBy: { versionNo: "desc" },
+    include: { findings: true },
+  });
+  if (!version) throw new Error("Nothing to decide on.");
+
+  // An open BLOCKER cannot be approved away silently. The reviewer must either
+  // dismiss the finding (recording why) or request changes. This is the single
+  // most important control in the product: it is what makes the audit trail
+  // mean something.
+  const openBlockers = version.findings.filter(
+    (f) => f.severity === "BLOCKER" && f.status === "OPEN",
+  );
+  if (decision === "APPROVE" && openBlockers.length > 0) {
+    throw new Error(
+      `Cannot approve with ${openBlockers.length} open blocker(s). Dismiss them with a reason or request changes.`,
+    );
+  }
+
+  await prisma.review.create({
+    data: { versionId: version.id, reviewerId: user.id, decision, notes },
+  });
+
+  const status =
+    decision === "APPROVE" ? "APPROVED" : decision === "REJECT" ? "REJECTED" : "CHANGES_REQUESTED";
+
+  await prisma.submission.update({
+    where: { id: submissionId },
+    data: {
+      status,
+      decidedAt: decision === "REQUEST_CHANGES" ? null : new Date(),
+      firstTouchAt: undefined,
+    },
+  });
+
+  await recordAudit(decision, `v${version.versionNo} — ${status.toLowerCase().replace("_", " ")}.`, {
+    submissionId,
+    actorId: user.id,
+    metadata: { decision, notes: notes ?? null, versionNo: version.versionNo },
+  });
+
+  await updateTrustScore(submissionId);
+
+  revalidatePath("/queue");
+  revalidatePath("/analytics");
+  revalidatePath(`/submissions/${submissionId}`);
+}
+
+export async function setFindingStatus(findingId: string, status: "ACCEPTED" | "DISMISSED" | "OPEN", reason?: string) {
+  const user = await requireUser(["REVIEWER", "MANAGER", "ADMIN"]);
+  const finding = await prisma.finding.update({
+    where: { id: findingId },
+    data: { status },
+    include: { version: { select: { submissionId: true, versionNo: true } } },
+  });
+
+  await recordAudit(
+    `FINDING_${status}`,
+    `${status === "DISMISSED" ? "Dismissed" : status === "ACCEPTED" ? "Accepted" : "Reopened"}: ${finding.title}` +
+      (reason ? ` — ${reason}` : ""),
+    { submissionId: finding.version.submissionId, actorId: user.id, metadata: { findingId, status } },
+  );
+
+  revalidatePath(`/submissions/${finding.version.submissionId}`);
+}
+
+export async function addFinding(submissionId: string, formData: FormData) {
+  const user = await requireUser(["REVIEWER", "MANAGER", "ADMIN"]);
+  const version = await prisma.submissionVersion.findFirst({
+    where: { submissionId },
+    orderBy: { versionNo: "desc" },
+  });
+  if (!version) throw new Error("No version to annotate.");
+
+  const title = String(formData.get("title") ?? "").trim();
+  if (!title) throw new Error("A finding needs a title.");
+
+  await prisma.finding.create({
+    data: {
+      versionId: version.id,
+      source: "REVIEWER",
+      severity: (String(formData.get("severity")) || "MEDIUM") as "BLOCKER",
+      status: "ACCEPTED",
+      title,
+      detail: String(formData.get("detail") ?? ""),
+      suggestion: String(formData.get("suggestion") ?? "") || undefined,
+    },
+  });
+
+  await recordAudit("FINDING_ADDED", `Reviewer raised: ${title}`, { submissionId, actorId: user.id });
+  revalidatePath(`/submissions/${submissionId}`);
+}
+
+export async function addComment(submissionId: string, formData: FormData) {
+  const user = await requireUser();
+  const body = String(formData.get("body") ?? "").trim();
+  if (!body) return;
+  // Only staff may post internal notes; a partner's "internal" flag is ignored.
+  const internal = user.role !== "PARTNER" && formData.get("internal") === "on";
+
+  await prisma.comment.create({
+    data: { submissionId, authorId: user.id, body, internal },
+  });
+  revalidatePath(`/submissions/${submissionId}`);
+}
+
+export async function rescreen(submissionId: string) {
+  const user = await requireUser(["REVIEWER", "MANAGER", "ADMIN"]);
+  const version = await prisma.submissionVersion.findFirst({
+    where: { submissionId },
+    orderBy: { versionNo: "desc" },
+  });
+  if (!version) return;
+  await screenVersion(version.id, user.id);
+  revalidatePath(`/submissions/${submissionId}`);
+}
+
+/**
+ * Partner trust score, recomputed from outcomes.
+ *
+ * Why it exists: the throughput problem is not uniform. A partner whose last
+ * twenty submissions were clean does not need the same scrutiny as one who
+ * ships guaranteed-approval copy. The score is the input to that triage, and it
+ * is derived from history rather than set by hand so nobody has to maintain it.
+ */
+async function updateTrustScore(submissionId: string) {
+  const sub = await prisma.submission.findUnique({
+    where: { id: submissionId },
+    select: { partnerId: true },
+  });
+  if (!sub) return;
+
+  const recent = await prisma.submission.findMany({
+    where: { partnerId: sub.partnerId, status: { in: ["APPROVED", "REJECTED", "CHANGES_REQUESTED"] } },
+    orderBy: { updatedAt: "desc" },
+    take: 20,
+    select: { status: true },
+  });
+  if (recent.length === 0) return;
+
+  const approved = recent.filter((r) => r.status === "APPROVED").length;
+  const rejected = recent.filter((r) => r.status === "REJECTED").length;
+  // Approvals earn trust slowly; rejections cost it quickly. Asymmetric on
+  // purpose — a compliance failure is more informative than a success.
+  const raw = (approved * 5 - rejected * 12) / recent.length;
+  const score = Math.max(0, Math.min(100, Math.round(50 + raw * 10)));
+
+  await prisma.partner.update({ where: { id: sub.partnerId }, data: { trustScore: score } });
+}

@@ -1,0 +1,223 @@
+import { redirect } from "next/navigation";
+import { auth } from "@/auth";
+import { prisma } from "@/lib/prisma";
+import { Badge, Card, CardHeader, Metric } from "@/components/ui";
+import { SEVERITY_CLASS, relativeTime } from "@/lib/format";
+
+export const dynamic = "force-dynamic";
+
+/**
+ * Throughput analytics.
+ *
+ * The brief said the review process bottlenecks growth. A product that claims
+ * to fix a bottleneck has to be able to show whether it did — so these are the
+ * numbers that would actually settle that argument, not vanity counts.
+ *
+ * Queue latency is separated from review time on purpose. They have different
+ * fixes: latency is a staffing and routing problem, review time is a tooling
+ * problem. Reporting one combined cycle time hides which one you have.
+ */
+export default async function Analytics() {
+  const session = await auth();
+  if (!session?.user) redirect("/signin");
+  if (!["MANAGER", "ADMIN"].includes(session.user.role)) redirect("/queue");
+
+  const [submissions, findings, partners, reviewers, recentAudit] = await Promise.all([
+    prisma.submission.findMany({
+      include: { versions: { select: { id: true, versionNo: true } } },
+    }),
+    prisma.finding.findMany({ include: { rule: true } }),
+    prisma.partner.findMany({ include: { _count: { select: { submissions: true } } }, orderBy: { trustScore: "asc" } }),
+    prisma.user.findMany({
+      where: { role: { in: ["REVIEWER", "MANAGER"] } },
+      include: { _count: { select: { assigned: true, reviews: true } } },
+    }),
+    prisma.auditEvent.findMany({
+      orderBy: { createdAt: "desc" },
+      take: 12,
+      include: { actor: true, submission: { select: { reference: true } } },
+    }),
+  ]);
+
+  const decided = submissions.filter((s) => s.decidedAt);
+  const latencies = submissions
+    .filter((s) => s.firstTouchAt)
+    .map((s) => (s.firstTouchAt!.getTime() - s.createdAt.getTime()) / 3_600_000);
+  const cycles = decided.map((s) => (s.decidedAt!.getTime() - s.createdAt.getTime()) / 3_600_000);
+
+  const avg = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
+  const fmtH = (h: number | null) => (h === null ? "—" : h < 1 ? `${Math.round(h * 60)}m` : `${h.toFixed(1)}h`);
+
+  const autoFlagged = submissions.filter((s) => {
+    const ids = s.versions.map((v) => v.id);
+    return findings.some((f) => ids.includes(f.versionId));
+  }).length;
+
+  const dismissed = findings.filter((f) => f.status === "DISMISSED").length;
+  const machineFindings = findings.filter((f) => f.source !== "REVIEWER");
+  const precision =
+    machineFindings.length > 0
+      ? Math.round(((machineFindings.length - dismissed) / machineFindings.length) * 100)
+      : null;
+
+  // Which rules fire most. This is the list a marketing lead should fix at the
+  // source — every repeat finding is a round-trip that did not have to happen.
+  const byRule = new Map<string, { title: string; severity: string; count: number }>();
+  for (const f of findings) {
+    const key = f.rule?.code ?? "AD_HOC";
+    const cur = byRule.get(key) ?? {
+      title: f.rule?.title ?? f.title,
+      severity: f.severity,
+      count: 0,
+    };
+    cur.count += 1;
+    byRule.set(key, cur);
+  }
+  const topRules = [...byRule.entries()].sort((a, b) => b[1].count - a[1].count).slice(0, 8);
+
+  const firstPass = decided.filter((s) => s.versions.length === 1 && s.status === "APPROVED").length;
+  const firstPassRate = decided.length ? Math.round((firstPass / decided.length) * 100) : null;
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-xl font-semibold text-slate-900">Throughput</h1>
+        <p className="mt-0.5 max-w-3xl text-sm text-slate-500">
+          Queue latency and review time are tracked separately: latency is a routing problem, review time is a tooling
+          problem, and a single cycle-time number hides which one you have.
+        </p>
+      </div>
+
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+        <Metric label="Submissions" value={submissions.length} hint={`${decided.length} decided`} />
+        <Metric label="Avg queue latency" value={fmtH(avg(latencies))} hint="Submitted → first human" tone="warn" />
+        <Metric label="Avg cycle time" value={fmtH(avg(cycles))} hint="Submitted → decision" />
+        <Metric
+          label="First-pass approval"
+          value={firstPassRate === null ? "—" : `${firstPassRate}%`}
+          hint="Approved without a revision"
+          tone={firstPassRate !== null && firstPassRate >= 50 ? "good" : "warn"}
+        />
+      </div>
+
+      <div className="grid gap-5 lg:grid-cols-2">
+        <Card>
+          <CardHeader
+            title="Pre-screen effectiveness"
+            subtitle="Does the machine screen earn the reviewer's trust?"
+          />
+          <dl className="divide-y divide-slate-100 text-sm">
+            <Row label="Submissions auto-flagged" value={`${autoFlagged} of ${submissions.length}`} />
+            <Row label="Machine findings raised" value={machineFindings.length} />
+            <Row
+              label="Precision"
+              value={precision === null ? "—" : `${precision}%`}
+              hint="Share of machine findings a reviewer did not dismiss"
+              tone={precision !== null && precision < 70 ? "bad" : "good"}
+            />
+            <Row label="Dismissed as false positive" value={dismissed} />
+            <Row label="Findings raised by reviewers" value={findings.filter((f) => f.source === "REVIEWER").length} hint="What the screens missed" />
+          </dl>
+        </Card>
+
+        <Card>
+          <CardHeader title="Most frequent findings" subtitle="Fix these at the source" />
+          <ul className="divide-y divide-slate-100">
+            {topRules.map(([code, r]) => (
+              <li key={code} className="flex items-center gap-3 px-5 py-2.5">
+                <Badge className={`${SEVERITY_CLASS[r.severity as "BLOCKER"]} ring-transparent shrink-0`}>
+                  {r.severity}
+                </Badge>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm text-slate-800">{r.title}</p>
+                  <p className="font-mono text-[11px] text-slate-500">{code}</p>
+                </div>
+                <span className="tnum shrink-0 text-sm font-medium text-slate-900">{r.count}</span>
+              </li>
+            ))}
+          </ul>
+        </Card>
+
+        <Card>
+          <CardHeader title="Partners" subtitle="Trust score drives how much scrutiny a submission gets" />
+          <ul className="divide-y divide-slate-100">
+            {partners.map((p) => (
+              <li key={p.id} className="flex items-center gap-3 px-5 py-2.5">
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm text-slate-800">{p.name}</p>
+                  <p className="text-[11px] text-slate-500">{p._count.submissions} submission(s)</p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <div className="h-1.5 w-20 overflow-hidden rounded-full bg-slate-200">
+                    <div
+                      className={`h-full rounded-full ${p.trustScore >= 70 ? "bg-emerald-500" : p.trustScore >= 40 ? "bg-amber-400" : "bg-rose-500"}`}
+                      style={{ width: `${p.trustScore}%` }}
+                    />
+                  </div>
+                  <span className="tnum w-8 text-right text-xs text-slate-600">{p.trustScore}</span>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </Card>
+
+        <Card>
+          <CardHeader title="Reviewer load" />
+          <ul className="divide-y divide-slate-100">
+            {reviewers.map((r) => (
+              <li key={r.id} className="flex items-center justify-between px-5 py-2.5">
+                <div>
+                  <p className="text-sm text-slate-800">{r.name ?? r.email}</p>
+                  <p className="text-[11px] text-slate-500">{r.role.toLowerCase()}</p>
+                </div>
+                <div className="flex gap-4 text-xs text-slate-600">
+                  <span><span className="tnum font-medium text-slate-900">{r._count.assigned}</span> assigned</span>
+                  <span><span className="tnum font-medium text-slate-900">{r._count.reviews}</span> decided</span>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      </div>
+
+      <Card>
+        <CardHeader title="Recent activity" subtitle="Append-only audit events across every submission" />
+        <ul className="divide-y divide-slate-100">
+          {recentAudit.map((e) => (
+            <li key={e.id} className="flex items-start gap-3 px-5 py-2.5 text-xs">
+              <span className="w-28 shrink-0 font-medium text-slate-700">
+                {e.action.replace(/_/g, " ").toLowerCase()}
+              </span>
+              <span className="w-16 shrink-0 text-slate-500">{e.submission?.reference ?? "—"}</span>
+              <span className="min-w-0 flex-1 text-slate-600">{e.summary}</span>
+              <span className="shrink-0 text-slate-400">{relativeTime(e.createdAt)}</span>
+            </li>
+          ))}
+        </ul>
+      </Card>
+    </div>
+  );
+}
+
+function Row({
+  label,
+  value,
+  hint,
+  tone = "default",
+}: {
+  label: string;
+  value: React.ReactNode;
+  hint?: string;
+  tone?: "default" | "good" | "bad";
+}) {
+  const toneClass = { default: "text-slate-900", good: "text-emerald-600", bad: "text-rose-600" }[tone];
+  return (
+    <div className="flex items-start justify-between gap-4 px-5 py-2.5">
+      <div>
+        <dt className="text-sm text-slate-700">{label}</dt>
+        {hint ? <p className="mt-0.5 text-[11px] text-slate-500">{hint}</p> : null}
+      </div>
+      <dd className={`tnum shrink-0 text-sm font-medium ${toneClass}`}>{value}</dd>
+    </div>
+  );
+}
