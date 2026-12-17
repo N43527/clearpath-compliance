@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import { Badge, Card, CardHeader, Metric } from "@/components/ui";
+import { Explainer } from "@/components/Explainer";
 import { SEVERITY_CLASS, relativeTime } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
@@ -87,6 +88,16 @@ export default async function Analytics() {
           problem, and a single cycle-time number hides which one you have.
         </p>
       </div>
+
+      <Explainer title="What to read here">
+        The brief was that review bottlenecks growth, so these are the numbers that would settle whether it still
+        does. <span className="font-medium">Queue latency</span> is how long work waits for a human &mdash; a
+        staffing and routing problem. <span className="font-medium">Cycle time</span> is the whole journey to a
+        decision. <span className="font-medium">Precision</span> is the share of automated findings a reviewer did
+        not throw out: if it drops, reviewers stop trusting the screen and the throughput gain goes with it.{" "}
+        <span className="font-medium">First-pass approval</span> is the one to actually optimise &mdash; every
+        revision is a round trip that did not have to happen.
+      </Explainer>
 
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         <Metric label="Submissions" value={submissions.length} hint={`${decided.length} decided`} />

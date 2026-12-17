@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { auth } from "@/auth";
 import { Badge, Button, Card, CardHeader, Field, RiskBar, inputClass } from "@/components/ui";
 import { CHANNEL_LABEL, PRODUCT_LABEL, SEVERITY_CLASS } from "@/lib/format";
+import { Explainer } from "@/components/Explainer";
 import { precheck } from "@/lib/actions";
 
 export const dynamic = "force-dynamic";
@@ -55,6 +56,14 @@ export default async function Precheck({
           fix what comes back and your submission goes through first time.
         </p>
       </div>
+
+      <Explainer title="Try it with your own copy">
+        Paste any ad text on the left and press Check it. The objective rules run instantly and for free, and you
+        get the same findings a reviewer would see &mdash; citation, the exact offending phrase, and a suggested
+        rewrite. Nothing is saved and no reviewer is notified.{" "}
+        <span className="font-medium">Something to try:</span> write &ldquo;Guaranteed approval, no credit check,
+        rates from 5.99%&rdquo; and watch three separate regulations fire at once.
+      </Explainer>
 
       <div className="grid gap-5 lg:grid-cols-2">
         <Card>

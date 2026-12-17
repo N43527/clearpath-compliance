@@ -3,6 +3,7 @@ import { notFound, redirect } from "next/navigation";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import { Badge, Button, Card, CardHeader, Field, RiskBar, inputClass } from "@/components/ui";
+import { Explainer } from "@/components/Explainer";
 import {
   CHANNEL_LABEL,
   DECISION_LABEL,
@@ -110,6 +111,26 @@ export default async function SubmissionDetail({ params }: { params: Promise<{ i
           </div>
         </div>
       </div>
+
+      {isStaff ? (
+        <Explainer title="How to review this">
+          The findings below came from two places. <span className="font-medium">Rule</span> findings are objective
+          checks &mdash; a required disclosure is present or it is not &mdash; and each cites the regulation behind
+          it. <span className="font-medium">AI</span> findings are judgment calls about the impression the ad
+          leaves, which no rule can settle. Accept the ones you agree with, dismiss any false positive (that is
+          recorded, and it is how bad rules get found), and add anything both screens missed. Then decide on the
+          right. <span className="font-medium">You cannot approve while a BLOCKER is still open</span> &mdash;
+          dismiss it with a reason or send the creative back.
+        </Explainer>
+      ) : (
+        <Explainer title="What happens now">
+          Your creative was screened automatically the moment you submitted it. Anything below needs fixing before
+          a reviewer will approve it &mdash; each finding cites the rule it comes from and suggests a concrete
+          change. Once a reviewer requests changes you can submit a revision here, and only what changed gets
+          re-screened. You can also test copy before submitting with{" "}
+          <span className="font-medium">Pre-check</span>.
+        </Explainer>
+      )}
 
       <div className="grid gap-5 lg:grid-cols-[1fr_340px]">
         <div className="space-y-5">

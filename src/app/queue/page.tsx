@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import { Badge, Card, CardHeader, EmptyState, LinkButton, Metric, RiskBar } from "@/components/ui";
+import { Explainer } from "@/components/Explainer";
 import {
   CHANNEL_LABEL,
   PRODUCT_LABEL,
@@ -142,6 +143,30 @@ export default async function Queue({
         </div>
         <LinkButton href="/submissions/new">New submission</LinkButton>
       </div>
+
+      <Explainer
+        title="What this page is"
+        steps={[
+          {
+            label: "Pick something to review",
+            body: "Rows are sorted by SLA deadline. Click any column to re-sort, or use Blockers only to see what cannot ship.",
+          },
+          {
+            label: "Open it and read the findings",
+            body: "The automated screen has already run. Each finding cites the regulation it comes from and suggests a fix.",
+          },
+          {
+            label: "Decide",
+            body: "Approve, request changes, or reject. Approval is blocked while any BLOCKER finding is still open.",
+          },
+        ]}
+      >
+        You are a compliance reviewer at a consumer lender. Marketing and affiliate partners submit ad copy, and
+        nothing runs until someone here clears it against advertising regulation. Every submission below has
+        already been screened automatically, so your job is to judge the findings rather than hunt for them.{" "}
+        <span className="font-medium text-sky-900">Risk</span> is a 0&ndash;100 estimate: above 70 means something
+        objectively blocks shipping, 40&ndash;70 means a judgment call needs a human, below 40 is probably clean.
+      </Explainer>
 
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         <Metric label="Open" value={open} hint={`${unassigned} unassigned`} />
