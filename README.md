@@ -1,36 +1,171 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# ClearPath Compliance
 
-## Getting Started
+Marketing compliance review for a consumer lender. Replaces an Excel-and-email
+review process that bottlenecks marketing throughput.
 
-First, run the development server:
+**Live:** _(deployed URL)_ · **Stack:** Next.js 16, Postgres (Neon), Prisma, Auth.js, Tailwind, Claude Haiku
+
+---
+
+## The problem, as I read it
+
+ClearPath markets personal loans, credit cards and mortgage prequalification
+online and through affiliate partners. Every outbound creative has to be
+reviewed against advertising regulation — Reg Z disclosure requirements, UDAAP
+deception standards, the MAP Rule for mortgage, FCRA for prescreened offers,
+CAN-SPAM and TCPA by channel. Today that review happens in Excel and email, and
+it is the constraint on growth.
+
+Affiliates are the sharp edge of it. Partners publish on their own sites, volume
+is high, copy quality is low, and **the lender carries the liability for what
+the partner says**. That is where review time actually goes.
+
+So I asked what a reviewer's hour is spent on:
+
+1. **Finding the submission** — which thread, which attachment, which version.
+2. **Re-checking objective requirements by eye** — is there an APR, is there an
+   unsubscribe link, is the NMLS ID present.
+3. **Writing the same feedback they wrote last week.**
+
+Only the third needs a human, and only sometimes. The product follows from that.
+
+## What it does
+
+**Structured intake.** Product type and channel are captured at submission,
+because the applicable rules depend entirely on those two facts. Disclosure text
+is a separate field from body copy — most violations live in the fine print, and
+a reviewer should not have to guess where one ends and the other begins.
+
+**Automated pre-screen, before a human opens it.** Two layers:
+
+- **18 deterministic rules** with citations. Objectively present or absent —
+  "does the copy state an APR anywhere" has one right answer. Free, instant,
+  identical on every run.
+- **An AI judgment screen** for net impression: whether a creative that passes
+  every literal requirement still leaves a consumer with the wrong idea. No
+  regex settles that.
+
+**Findings carry the feedback already written** — the citation, the offending
+excerpt, and a concrete suggested rewrite. The reviewer accepts, dismisses, or
+adds. That is a judgment task, not a clerical one.
+
+**Blockers cannot be approved away silently.** An open BLOCKER finding disables
+approval. The reviewer must dismiss it with a reason or request changes. This is
+the control that makes the audit trail mean anything.
+
+**Versioning and an append-only audit trail.** Decisions attach to a version,
+never to the case, so a resubmission never rewrites the history of what was
+previously approved. Every state change is an immutable event.
+
+**The rule library is published to partners.** Most rejected affiliate creative
+is not malicious — the partner did not know an advertised rate has to be an APR.
+Publishing the rules with citations moves work left: the partner fixes it before
+submitting and the reviewer never sees it. That is throughput that costs zero
+reviewer time.
+
+**Partner trust scores, derived from outcomes.** Scrutiny should not be uniform.
+A partner whose last twenty submissions were clean does not need the same
+attention as one shipping guaranteed-approval copy. Computed from history, not
+maintained by hand. Approvals earn trust slowly, rejections cost it quickly —
+asymmetric on purpose, because a compliance failure is more informative than a
+success.
+
+**Throughput analytics.** Queue latency and review time are reported
+**separately**. They have different fixes — latency is staffing and routing,
+review time is tooling — and a single combined cycle-time number hides which one
+you have. Also tracked: pre-screen **precision** (the share of machine findings
+a reviewer did not dismiss) and first-pass approval rate.
+
+## Decisions worth defending
+
+**Why a rules engine *and* a model, not just a model.** A reviewer who sees two
+false positives stops reading the flags, and the entire throughput gain
+disappears. Objective requirements must be checked by something that is right
+every time and can explain itself by citation. The model is scoped to the
+judgment calls it is actually better at, and it is given the published rule
+library and cannot cite a rule outside it — it does not get to invent
+regulation at review time.
+
+**Why the AI screen is best-effort.** If the key is missing, the budget is
+spent, or the model errors, the submission still moves and the reviewer is told
+the screen was partial. A compliance queue that stalls because a vendor is down
+is worse than one with fewer hints.
+
+**Why there is a hard call budget.** A demo click-loop cannot produce a surprise
+bill. Results are cached per version, so re-opening a submission never re-bills
+and two reviewers looking at the same creative see identical findings —
+inconsistent AI output between reviewers destroys trust faster than no AI.
+
+**Why queue order is risk-first, not age-first.** Overdue, then expedited, then
+highest assessed risk, then oldest. A clean submission waiting two days costs
+less than a blocker shipping today.
+
+**Why `cacheComponents` is off.** Every page reads the live queue. A reviewer
+seeing a cached queue would claim work someone else already took.
+
+**What I deliberately did not build.** File/image upload and OCR (the hard part
+is the rules, not the storage); a real notification system (email is the thing
+being replaced, so adding email back needed more thought than a day allowed);
+SSO/SCIM; a rule authoring UI — rules live in version-controlled code with their
+tests, which for regulatory logic I think is correct, and the library page reads
+from the database so an authoring UI is additive rather than a rewrite.
+
+## Tests
+
+12 tests on the rule engine. They exist because the expensive failure mode is
+not a crash — it is a rule that quietly flags the wrong thing. Each case is one
+I got wrong while building:
+
+- `2% cash back` must **not** flag as a missing-APR violation — it is money the
+  consumer earns, not a rate of finance charge.
+- But `0% intro rate` sitting next to that cash-back language **must** still
+  flag. Fixing the first bug too bluntly let reward language suppress a real
+  violation, which is the more expensive mistake of the two.
+- `NMLS ID #1884420` must satisfy the NMLS rule in all its written forms.
+- Rules must not fire outside their product or channel scope.
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm test
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## Running locally
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+```bash
+npm install
+cp .env.example .env     # fill in DATABASE_URL, AUTH_SECRET, optional keys
+npm run db:push
+npm run db:seed
+npm run dev
+```
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+### Demo accounts
 
-## Learn More
+Password for all: `clearpath2026`
 
-To learn more about Next.js, take a look at the following resources:
+| Email | Role |
+|---|---|
+| `manager@clearpath.test` | Compliance manager — queue, assignment, analytics |
+| `reviewer@clearpath.test` | Reviewer — triage and decide |
+| `partner@ratescout.test` | Affiliate partner — submit and revise |
+| `partner@fastcash.test` | Affiliate partner with a poor trust score |
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+Google sign-in is wired and activates when `AUTH_GOOGLE_ID` is set.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+### What to look at
 
-## Deploy on Vercel
+- **CP-2002** — the affiliate nightmare: guaranteed approval, no credit check,
+  manufactured urgency, a rate with no APR. Four findings, three blockers.
+- **CP-2004** — credit card email missing rates-and-fees, the FCRA prescreen
+  opt-out, and CAN-SPAM requirements, plus a `0% intro rate` with no APR.
+- **CP-2009** — passes clean. Its `2% cash back` is correctly *not* flagged.
+- **CP-2010** — passes clean with a complete mortgage disclosure block.
+- **CP-2007 / CP-2008** — literally accurate, pass every deterministic rule.
+  These are the AI screen's job: an unsubstantiated savings claim, and copy
+  that targets financial distress.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+## Schema
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+`Submission` is the long-lived case. `SubmissionVersion` is an immutable
+snapshot of the creative. `Finding`, `Review` attach to a **version**.
+`AuditEvent` is append-only. `Rule` is the published library. `Partner` carries
+the trust score.
