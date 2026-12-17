@@ -1,0 +1,283 @@
+// ClearPath Financial — Marketing Compliance Review
+// Domain model notes:
+//  - A Submission is the long-lived "case". A SubmissionVersion is an immutable
+//    snapshot of the creative at one point in time. Review decisions and findings
+//    attach to a VERSION, never to the Submission, so a resubmission never
+//    rewrites the history of what was previously approved or rejected.
+//  - AuditEvent is append-only. Nothing in the app ever updates or deletes one.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+enum Role {
+  PARTNER   // affiliate submitting creative
+  REVIEWER  // compliance marketing analyst
+  MANAGER   // owns the queue, assigns work, sees analytics
+  ADMIN
+}
+
+enum ProductType {
+  PERSONAL_LOAN
+  CREDIT_CARD
+  MORTGAGE_PREQUAL
+}
+
+enum Channel {
+  PAID_SEARCH
+  PAID_SOCIAL
+  DISPLAY
+  EMAIL
+  SMS
+  AFFILIATE_LANDING_PAGE
+}
+
+enum SubmissionStatus {
+  DRAFT
+  SUBMITTED          // waiting on AI pre-screen
+  SCREENING          // pre-screen running
+  IN_REVIEW          // assigned to a human
+  CHANGES_REQUESTED  // back with the partner
+  APPROVED
+  REJECTED
+  WITHDRAWN
+}
+
+enum Severity {
+  BLOCKER   // cannot ship: missing required disclosure, prohibited claim
+  HIGH
+  MEDIUM
+  LOW
+  INFO
+}
+
+enum FindingSource {
+  RULE      // deterministic check
+  AI        // model-identified risk
+  REVIEWER  // raised by a human
+}
+
+enum FindingStatus {
+  OPEN
+  ACCEPTED   // reviewer agrees it is a real issue
+  DISMISSED  // reviewer judged it a false positive (feeds precision metrics)
+  RESOLVED   // fixed in a later version
+}
+
+enum Decision {
+  APPROVE
+  REQUEST_CHANGES
+  REJECT
+}
+
+model User {
+  id            String    @id @default(cuid())
+  name          String?
+  email         String    @unique
+  emailVerified DateTime?
+  image         String?
+  passwordHash  String?
+  role          Role      @default(PARTNER)
+  partnerId     String?
+  partner       Partner?  @relation(fields: [partnerId], references: [id])
+  createdAt     DateTime  @default(now())
+
+  accounts     Account[]
+  sessions     Session[]
+  submissions  Submission[] @relation("SubmittedBy")
+  assigned     Submission[] @relation("AssignedTo")
+  reviews      Review[]
+  comments     Comment[]
+  auditEvents  AuditEvent[]
+}
+
+model Partner {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  // Trust tier drives routing: a partner with a clean history can be
+  // auto-approved on low-risk channels; a new or problematic one cannot.
+  trustScore  Int      @default(50) // 0-100, derived from review history
+  createdAt   DateTime @default(now())
+
+  users       User[]
+  submissions Submission[]
+}
+
+model Submission {
+  id           String           @id @default(cuid())
+  reference    String           @unique // human-facing, e.g. CP-2041
+  title        String
+  productType  ProductType
+  channel      Channel
+  status       SubmissionStatus @default(DRAFT)
+  priority     Int              @default(2) // 1 = expedite
+
+  partnerId    String
+  partner      Partner  @relation(fields: [partnerId], references: [id])
+  submittedById String
+  submittedBy  User     @relation("SubmittedBy", fields: [submittedById], references: [id])
+  assignedToId String?
+  assignedTo   User?    @relation("AssignedTo", fields: [assignedToId], references: [id])
+
+  // SLA is stored as a due date, not a duration, so changing the policy later
+  // does not retroactively make past submissions look late.
+  dueAt        DateTime?
+  firstTouchAt DateTime? // when a human first opened it — measures queue latency
+  decidedAt    DateTime? // terminal decision time — measures cycle time
+
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  versions     SubmissionVersion[]
+  comments     Comment[]
+  auditEvents  AuditEvent[]
+
+  @@index([status, dueAt])
+  @@index([assignedToId, status])
+}
+
+model SubmissionVersion {
+  id           String   @id @default(cuid())
+  submissionId String
+  submission   Submission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+  versionNo    Int
+
+  headline     String?
+  bodyCopy     String   @db.Text
+  disclosure   String?  @db.Text   // the fine print, kept separate: most violations live here
+  landingUrl   String?
+  creativeUrl  String?
+  changeNote   String?  @db.Text   // what the partner says they changed
+
+  screenedAt   DateTime?
+  aiSummary    String?  @db.Text
+  aiRiskScore  Int?                // 0-100
+  aiModel      String?
+  aiTokensIn   Int?
+  aiTokensOut  Int?
+
+  createdAt    DateTime @default(now())
+
+  findings     Finding[]
+  reviews      Review[]
+
+  @@unique([submissionId, versionNo])
+}
+
+model Rule {
+  id           String   @id @default(cuid())
+  code         String   @unique // REG_Z_APR, UDAAP_GUARANTEE, ...
+  title        String
+  citation     String   // "12 CFR 1026.24(c)"
+  guidance     String   @db.Text
+  severity     Severity
+  productTypes ProductType[]
+  channels     Channel[]
+  // A deterministic check is cheap and certain; an AI check is for judgment calls.
+  deterministic Boolean @default(true)
+  active       Boolean  @default(true)
+
+  findings     Finding[]
+}
+
+model Finding {
+  id         String        @id @default(cuid())
+  versionId  String
+  version    SubmissionVersion @relation(fields: [versionId], references: [id], onDelete: Cascade)
+  ruleId     String?
+  rule       Rule?         @relation(fields: [ruleId], references: [id])
+
+  source     FindingSource
+  severity   Severity
+  status     FindingStatus @default(OPEN)
+  title      String
+  detail     String        @db.Text
+  excerpt    String?       @db.Text // the offending span, so the reviewer sees it in context
+  suggestion String?       @db.Text
+
+  resolvedAt DateTime?
+  createdAt  DateTime      @default(now())
+
+  @@index([versionId, severity])
+}
+
+model Review {
+  id         String   @id @default(cuid())
+  versionId  String
+  version    SubmissionVersion @relation(fields: [versionId], references: [id], onDelete: Cascade)
+  reviewerId String
+  reviewer   User     @relation(fields: [reviewerId], references: [id])
+  decision   Decision
+  notes      String?  @db.Text
+  createdAt  DateTime @default(now())
+}
+
+model Comment {
+  id           String   @id @default(cuid())
+  submissionId String
+  submission   Submission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+  authorId     String
+  author       User     @relation(fields: [authorId], references: [id])
+  body         String   @db.Text
+  // Internal comments are invisible to the partner. Compliance teams need a
+  // place to discuss risk candidly without it becoming a discoverable
+  // communication to a third party.
+  internal     Boolean  @default(false)
+  createdAt    DateTime @default(now())
+}
+
+model AuditEvent {
+  id           String   @id @default(cuid())
+  submissionId String?
+  submission   Submission? @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+  actorId      String?
+  actor        User?    @relation(fields: [actorId], references: [id])
+  action       String   // SUBMITTED, SCREENED, ASSIGNED, APPROVED, ...
+  summary      String
+  metadata     Json?
+  createdAt    DateTime @default(now())
+
+  @@index([submissionId, createdAt])
+}
+
+// --- Auth.js ---
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+  user              User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
