@@ -1,0 +1,7 @@
+# Never ship local env files. Next.js loads .env at runtime when a variable is
+# not already present in process.env, so an uploaded .env silently overrides
+# nothing-set-in-Vercel — which is how AUTH_URL ended up pointing at localhost
+# in production and bouncing users off the deployed site after sign-in.
+.env
+.env.*
+!.env.example
