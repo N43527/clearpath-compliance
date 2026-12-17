@@ -109,9 +109,14 @@ bill. Results are cached per version, so re-opening a submission never re-bills
 and two reviewers looking at the same creative see identical findings —
 inconsistent AI output between reviewers destroys trust faster than no AI.
 
-**Why queue order is risk-first, not age-first.** Overdue, then expedited, then
-highest assessed risk, then oldest. A clean submission waiting two days costs
-less than a blocker shipping today.
+**Why the queue defaults to deadline order, with severity as a filter.** My
+first version sorted by machine-assessed risk. That was wrong: a queue that
+silently reorders around a model's opinion makes "why is this one first?"
+unanswerable, which is a version of the problem the Excel process already had.
+The deadline is a commitment the business made, so it is the honest default.
+A reviewer who wants to clear blockers first says so explicitly with the
+**Blockers only** filter and can see exactly what they are looking at. Every
+column is sortable, and filters compose.
 
 **Why `cacheComponents` is off.** Every page reads the live queue. A reviewer
 seeing a cached queue would claim work someone else already took.
