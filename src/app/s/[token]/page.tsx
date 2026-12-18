@@ -94,7 +94,12 @@ export default async function IntakePage({ params }: { params: Promise<{ token: 
           </h2>
           <ul className="divide-y divide-slate-100 rounded-lg border border-slate-200 bg-white">
             {partner.submissions.map((s) => {
-              const open = s.versions[0]?.findings.length ?? 0;
+              // "3 to fix" beside "Approved" is a contradiction: once an ad is
+              // settled nothing is outstanding, whatever findings the record
+              // still carries. The count only means something while the ad is
+              // live.
+              const settled = ["APPROVED", "REJECTED", "WITHDRAWN"].includes(s.status);
+              const open = settled ? 0 : (s.versions[0]?.findings.length ?? 0);
               const row = (
                 <span className="flex w-full flex-wrap items-baseline gap-x-3 gap-y-1 px-4 py-3 text-left">
                   <span className="font-mono text-[11px] text-slate-400">{s.reference}</span>
