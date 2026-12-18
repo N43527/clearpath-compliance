@@ -109,17 +109,26 @@ export async function claimSubmission(submissionId: string) {
   revalidatePath(`/submissions/${submissionId}`);
 }
 
-export async function assignSubmission(submissionId: string, reviewerId: string) {
-  const user = await requireUser(["MANAGER", "ADMIN"]);
-  const reviewer = await prisma.user.findUnique({ where: { id: reviewerId }, select: { name: true, email: true } });
+/**
+ * Assign or unassign. Reviewers may reassign among themselves as well as
+ * managers: on a compliance team of three, work changes hands constantly and
+ * routing every handoff through a manager would be the bottleneck this product
+ * exists to remove.
+ */
+export async function assignSubmission(submissionId: string, reviewerId: string | null) {
+  const user = await requireUser(["REVIEWER", "MANAGER", "ADMIN"]);
+  const reviewer = reviewerId
+    ? await prisma.user.findUnique({ where: { id: reviewerId }, select: { name: true, email: true } })
+    : null;
   await prisma.submission.update({
     where: { id: submissionId },
     data: { assignedToId: reviewerId },
   });
-  await recordAudit("ASSIGNED", `Assigned to ${reviewer?.name ?? reviewer?.email}.`, {
-    submissionId,
-    actorId: user.id,
-  });
+  await recordAudit(
+    reviewerId ? "ASSIGNED" : "UNASSIGNED",
+    reviewerId ? `Assigned to ${reviewer?.name ?? reviewer?.email}.` : "Returned to the unassigned pool.",
+    { submissionId, actorId: user.id },
+  );
   revalidatePath("/queue");
   revalidatePath(`/submissions/${submissionId}`);
 }

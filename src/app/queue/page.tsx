@@ -4,9 +4,13 @@ import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import { Badge, Card, CardHeader, EmptyState, LinkButton, Metric, RiskBar } from "@/components/ui";
 import { Explainer } from "@/components/Explainer";
+import { Tooltip } from "@/components/Tooltip";
+import { OwnerSelect } from "@/components/OwnerSelect";
 import {
   CHANNEL_LABEL,
   PRODUCT_LABEL,
+  SEVERITY_CLASS,
+  SOURCE_LABEL,
   STATUS_CLASS,
   STATUS_LABEL,
   isOverdue,
@@ -39,6 +43,8 @@ export default async function Queue({
     status?: string;
     blockers?: string;
     partner?: string;
+    product?: string;
+    channel?: string;
     sort?: string;
     dir?: string;
   }>;
@@ -55,12 +61,14 @@ export default async function Queue({
 
   const OPEN_STATUSES = ["SUBMITTED", "SCREENING", "IN_REVIEW", "CHANGES_REQUESTED"];
 
-  const [submissions, partners, approved] = await Promise.all([
+  const [submissions, partners, approved, reviewers] = await Promise.all([
     prisma.submission.findMany({
       where: {
         status: sp.status ? ({ equals: sp.status } as never) : ({ in: OPEN_STATUSES } as never),
         ...(onlyMine ? { assignedToId: session.user.id } : {}),
         ...(sp.partner ? { partnerId: sp.partner } : {}),
+        ...(sp.product ? ({ productType: sp.product } as never) : {}),
+        ...(sp.channel ? ({ channel: sp.channel } as never) : {}),
       },
       include: {
         partner: true,
@@ -68,14 +76,25 @@ export default async function Queue({
         versions: {
           orderBy: { versionNo: "desc" },
           take: 1,
-          include: { findings: { where: { status: { in: ["OPEN", "ACCEPTED"] } } } },
+          include: {
+            findings: {
+              where: { status: { in: ["OPEN", "ACCEPTED"] } },
+              include: { rule: { select: { code: true, citation: true } } },
+            },
+          },
         },
       },
       take: 200,
     }),
     prisma.partner.findMany({ orderBy: { name: "asc" } }),
     prisma.submission.count({ where: { status: "APPROVED" } }),
+    prisma.user.findMany({
+      where: { role: { in: ["REVIEWER", "MANAGER"] } },
+      select: { id: true, name: true, email: true },
+      orderBy: { name: "asc" },
+    }),
   ]);
+  const reviewerOptions = reviewers.map((r) => ({ id: r.id, label: r.name ?? r.email }));
 
   let rows = submissions.map((s) => {
     const v = s.versions[0];
@@ -85,6 +104,8 @@ export default async function Queue({
       risk: v?.aiRiskScore ?? null,
       blockers: findings.filter((f) => f.severity === "BLOCKER").length,
       findingCount: findings.length,
+      findings,
+      aiSummary: v?.aiSummary ?? null,
       overdue: isOverdue(s.dueAt, s.status),
     };
   });
@@ -123,7 +144,7 @@ export default async function Queue({
 
   const qs = (over: Record<string, string | undefined>) => {
     const p = new URLSearchParams();
-    const merged = { mine: sp.mine, status: sp.status, blockers: sp.blockers, partner: sp.partner, sort, dir, ...over };
+    const merged = { mine: sp.mine, status: sp.status, blockers: sp.blockers, partner: sp.partner, product: sp.product, channel: sp.channel, sort, dir, ...over };
     for (const [k, v] of Object.entries(merged)) if (v) p.set(k, v);
     return `/queue?${p.toString()}`;
   };
@@ -213,10 +234,34 @@ export default async function Queue({
           ))}
         </div>
 
+        {/* Active filters, with one-click removal. Clicking a facet in a row adds
+            a filter, so there must be an equally obvious way to take it off. */}
+        {(sp.product || sp.channel || sp.partner || sp.status || onlyBlockers || onlyMine) ? (
+          <div className="flex flex-wrap items-center gap-1.5 border-b border-slate-200 bg-white px-5 py-2">
+            <span className="text-[11px] font-medium uppercase tracking-wide text-slate-500">Active</span>
+            {onlyMine ? <Chip href={qs({ mine: undefined })}>Assigned to me</Chip> : null}
+            {onlyBlockers ? <Chip href={qs({ blockers: undefined })}>Has blockers</Chip> : null}
+            {sp.status ? <Chip href={qs({ status: undefined })}>{STATUS_LABEL[sp.status as "APPROVED"]}</Chip> : null}
+            {sp.product ? <Chip href={qs({ product: undefined })}>{PRODUCT_LABEL[sp.product as "PERSONAL_LOAN"]}</Chip> : null}
+            {sp.channel ? <Chip href={qs({ channel: undefined })}>{CHANNEL_LABEL[sp.channel as "EMAIL"]}</Chip> : null}
+            {sp.partner ? (
+              <Chip href={qs({ partner: undefined })}>
+                {partners.find((p) => p.id === sp.partner)?.name ?? "Partner"}
+              </Chip>
+            ) : null}
+            <Link href="/queue" className="ml-1 text-[11px] text-slate-500 underline underline-offset-2 hover:text-slate-800">
+              Clear all
+            </Link>
+          </div>
+        ) : null}
+
+        {/* min-height holds the card's footprint steady when a filter empties the
+            table, so the page does not jump as you click between filters. */}
+        <div className="min-h-[420px]">
         {rows.length === 0 ? (
           <EmptyState title="Nothing matches" body="Clear a filter, or every open submission has been dealt with." />
         ) : (
-          <div className="overflow-x-auto">
+          <div className="max-lg:overflow-x-auto">
             <table className="w-full min-w-[920px] text-sm">
               <thead>
                 <tr className="border-b border-slate-200 text-left text-[11px] uppercase tracking-wide text-slate-500">
@@ -231,63 +276,168 @@ export default async function Queue({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {rows.map(({ s, risk, blockers, findingCount, overdue }) => (
-                  <tr key={s.id} className="transition hover:bg-slate-50">
-                    <td className="whitespace-nowrap py-2.5 pl-5 pr-3">
-                      <Link href={`/submissions/${s.id}`} className="font-medium text-slate-900 hover:underline">
-                        {s.reference}
-                      </Link>
-                      {s.priority === 1 ? (
-                        <Badge className="ml-1.5 bg-rose-50 text-rose-700 ring-rose-200">Expedite</Badge>
-                      ) : null}
-                    </td>
-                    <td className="max-w-[220px] px-3 py-2.5">
-                      <Link href={`/submissions/${s.id}`} className="block truncate text-slate-700 hover:underline">
-                        {s.title}
-                      </Link>
-                      <span className="block truncate text-[11px] text-slate-400">
-                        {PRODUCT_LABEL[s.productType]} · {CHANNEL_LABEL[s.channel]}
-                      </span>
-                    </td>
-                    <td className="max-w-[140px] px-3 py-2.5">
-                      <span className="block truncate text-xs text-slate-600">{s.partner.name}</span>
-                    </td>
-                    <td className="px-3 py-2.5"><RiskBar score={risk} /></td>
-                    <td className="whitespace-nowrap px-3 py-2.5">
-                      {findingCount === 0 ? (
-                        <span className="text-xs text-emerald-600">Clean</span>
-                      ) : (
-                        <span className="text-xs text-slate-600">
-                          {findingCount}
-                          {blockers > 0 ? (
-                            <Badge className="ml-1.5 bg-rose-600 text-white ring-rose-600">
-                              {blockers} blocker{blockers > 1 ? "s" : ""}
-                            </Badge>
-                          ) : null}
+                {rows.map(({ s, risk, blockers, findingCount, findings, aiSummary, overdue }) => {
+                  const bySource = {
+                    RULE: findings.filter((f) => f.source === "RULE"),
+                    AI: findings.filter((f) => f.source === "AI"),
+                    REVIEWER: findings.filter((f) => f.source === "REVIEWER"),
+                  };
+                  return (
+                    <tr key={s.id} className="transition hover:bg-slate-50">
+                      <td className="whitespace-nowrap py-2.5 pl-5 pr-3">
+                        <Link href={`/submissions/${s.id}`} className="font-medium text-slate-900 hover:underline">
+                          {s.reference}
+                        </Link>
+                        {s.priority === 1 ? (
+                          <Badge className="ml-1.5 bg-rose-50 text-rose-700 ring-rose-200">Expedite</Badge>
+                        ) : null}
+                      </td>
+
+                      <td className="max-w-[220px] px-3 py-2.5">
+                        <Link href={`/submissions/${s.id}`} className="block truncate text-slate-700 hover:underline">
+                          {s.title}
+                        </Link>
+                        {/* Clicking a facet filters by it — the fastest way to say
+                            "show me every mortgage ad" is to click one. */}
+                        <span className="block truncate text-[11px]">
+                          <Link
+                            href={qs({ product: sp.product === s.productType ? undefined : s.productType })}
+                            className={`rounded px-1 -ml-1 transition hover:bg-slate-200/70 ${sp.product === s.productType ? "bg-slate-900 text-white hover:bg-slate-800" : "text-slate-400"}`}
+                          >
+                            {PRODUCT_LABEL[s.productType]}
+                          </Link>
+                          <span className="text-slate-300"> · </span>
+                          <Link
+                            href={qs({ channel: sp.channel === s.channel ? undefined : s.channel })}
+                            className={`rounded px-1 transition hover:bg-slate-200/70 ${sp.channel === s.channel ? "bg-slate-900 text-white hover:bg-slate-800" : "text-slate-400"}`}
+                          >
+                            {CHANNEL_LABEL[s.channel]}
+                          </Link>
                         </span>
-                      )}
-                    </td>
-                    <td className="whitespace-nowrap px-3 py-2.5">
-                      <Badge className={STATUS_CLASS[s.status]}>{STATUS_LABEL[s.status]}</Badge>
-                    </td>
-                    <td className="max-w-[110px] px-3 py-2.5">
-                      <span className="block truncate text-xs text-slate-600">
-                        {s.assignedTo?.name ?? <span className="text-slate-400">Unassigned</span>}
-                      </span>
-                    </td>
-                    <td className="whitespace-nowrap py-2.5 pl-3 pr-5 text-xs">
-                      <span className={overdue ? "font-medium text-rose-600" : "text-slate-500"}>
-                        {relativeTime(s.dueAt)}
-                      </span>
-                    </td>
-                  </tr>
-                ))}
+                      </td>
+
+                      <td className="max-w-[140px] px-3 py-2.5">
+                        <Link
+                          href={qs({ partner: sp.partner === s.partnerId ? undefined : s.partnerId })}
+                          className={`block truncate rounded px-1 -ml-1 text-xs transition hover:bg-slate-200/70 ${sp.partner === s.partnerId ? "bg-slate-900 text-white hover:bg-slate-800" : "text-slate-600"}`}
+                        >
+                          {s.partner.name}
+                        </Link>
+                      </td>
+
+                      <td className="px-3 py-2.5">
+                        <Tooltip
+                          content={
+                            <>
+                              <p className="text-xs font-semibold text-slate-900">Risk {risk ?? "—"} / 100</p>
+                              <p className="mt-1 text-[11px] leading-snug text-slate-600">
+                                {risk === null
+                                  ? "Not yet screened."
+                                  : risk >= 70
+                                    ? "Something objectively blocks shipping."
+                                    : risk >= 40
+                                      ? "A judgment call needs a human."
+                                      : "Probably clean."}
+                              </p>
+                              {aiSummary ? (
+                                <p className="mt-2 border-t border-slate-100 pt-2 text-[11px] leading-snug text-slate-600">
+                                  {aiSummary}
+                                </p>
+                              ) : null}
+                            </>
+                          }
+                        >
+                          <RiskBar score={risk} />
+                        </Tooltip>
+                      </td>
+
+                      <td className="whitespace-nowrap px-3 py-2.5">
+                        {findingCount === 0 ? (
+                          <span className="text-xs text-emerald-600">Clean</span>
+                        ) : (
+                          <Tooltip
+                            content={
+                              <>
+                                <p className="text-xs font-semibold text-slate-900">
+                                  {findingCount} open finding{findingCount > 1 ? "s" : ""}
+                                </p>
+                                <p className="mt-0.5 text-[11px] text-slate-500">
+                                  {bySource.RULE.length} from rules · {bySource.AI.length} from AI
+                                  {bySource.REVIEWER.length ? ` · ${bySource.REVIEWER.length} from reviewers` : ""}
+                                </p>
+                                <ul className="mt-2 space-y-1.5 border-t border-slate-100 pt-2">
+                                  {findings.slice(0, 4).map((f) => (
+                                    <li key={f.id} className="flex items-start gap-1.5">
+                                      <span
+                                        className={`mt-px shrink-0 rounded px-1 text-[9px] font-bold ${SEVERITY_CLASS[f.severity]}`}
+                                      >
+                                        {f.severity[0]}
+                                      </span>
+                                      <span className="min-w-0 flex-1">
+                                        <span className="block text-[11px] leading-snug text-slate-700">{f.title}</span>
+                                        <span className="block text-[10px] text-slate-400">
+                                          {SOURCE_LABEL[f.source]}
+                                          {f.rule ? ` · ${f.rule.citation}` : ""}
+                                        </span>
+                                      </span>
+                                    </li>
+                                  ))}
+                                  {findings.length > 4 ? (
+                                    <li className="text-[10px] text-slate-400">+{findings.length - 4} more</li>
+                                  ) : null}
+                                </ul>
+                              </>
+                            }
+                          >
+                            <span className="text-xs text-slate-600">
+                              {findingCount}
+                              {blockers > 0 ? (
+                                <Badge className="ml-1.5 bg-rose-600 text-white ring-rose-600">
+                                  {blockers} blocker{blockers > 1 ? "s" : ""}
+                                </Badge>
+                              ) : null}
+                            </span>
+                          </Tooltip>
+                        )}
+                      </td>
+
+                      <td className="whitespace-nowrap px-3 py-2.5">
+                        <Link href={qs({ status: sp.status === s.status ? undefined : s.status })}>
+                          <Badge className={STATUS_CLASS[s.status]}>{STATUS_LABEL[s.status]}</Badge>
+                        </Link>
+                      </td>
+
+                      <td className="px-3 py-2.5">
+                        <OwnerSelect submissionId={s.id} value={s.assignedToId} reviewers={reviewerOptions} />
+                      </td>
+
+                      <td className="whitespace-nowrap py-2.5 pl-3 pr-5 text-xs">
+                        <span className={overdue ? "font-medium text-rose-600" : "text-slate-500"}>
+                          {relativeTime(s.dueAt)}
+                        </span>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
         )}
+        </div>
       </Card>
     </div>
+  );
+}
+
+function Chip({ href, children }: { href: string; children: React.ReactNode }) {
+  return (
+    <Link
+      href={href}
+      className="group inline-flex items-center gap-1 rounded bg-slate-900 px-1.5 py-0.5 text-[11px] font-medium text-white transition hover:bg-slate-700"
+    >
+      {children}
+      <span className="text-slate-400 group-hover:text-white">×</span>
+    </Link>
   );
 }
 
