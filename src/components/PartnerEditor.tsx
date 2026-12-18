@@ -108,13 +108,13 @@ export function PartnerEditor({
   return (
     <div className="space-y-3">
       <Field name="headline" label="Headline" original={headline} rows={1} />
-      <Field name="bodyCopy" label="Main text" original={bodyCopy} rows={7} />
+      <Field name="bodyCopy" label="Main text" original={bodyCopy} rows={5} />
       <Field
         name="disclosure"
         label="Small print"
         hint="Rates, terms and required wording. Most of the list on the left is fixed here."
         original={disclosure}
-        rows={7}
+        rows={5}
         small
       />
     </div>

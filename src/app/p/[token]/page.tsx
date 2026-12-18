@@ -219,9 +219,11 @@ export default async function PartnerView({ params }: { params: Promise<{ token:
           </div>
         </div>
 
-        {/* Right: the ad. This pane does not scroll — it is the one thing that
-            should always be fully on screen. */}
-        <div className="lg:min-h-0">
+        {/* Right: the ad. The pane scrolls only when the form genuinely does
+            not fit — without the overflow it spilled past the clipped shell
+            and sat on top of the footer. The fields are sized so that on a
+            normal laptop it fits and no scrollbar appears at all. */}
+        <div className="lg:min-h-0 lg:overflow-y-auto lg:pr-1">
           <div>
           <h2 className="mb-2 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
             {awaitingThem ? "Your ad — edit it here" : "Your ad"}
