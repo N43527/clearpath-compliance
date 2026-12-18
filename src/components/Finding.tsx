@@ -33,21 +33,40 @@ export function FindingRow({
   const f = finding;
   const dim = f.status === "DISMISSED" || f.status === "RESOLVED";
 
+  // Settled findings are de-emphasised, not faded out. Blanket opacity drops
+  // body text to roughly 2:1 contrast — under the 4.5:1 floor and genuinely
+  // hard to read — which punishes anyone who wants to know what was dismissed
+  // and why. The signal comes from a label and a tinted rail instead, and the
+  // text stays legible.
   return (
     <details
       open={f.severity === "BLOCKER" && f.status === "OPEN"}
-      className={`group border-b border-slate-100 last:border-0 ${dim ? "opacity-50" : ""}`}
+      className={`group border-b border-slate-100 last:border-0 ${
+        dim ? "border-l-2 border-l-slate-300 bg-slate-50/60" : ""
+      }`}
     >
       <summary className="flex cursor-pointer list-none items-center gap-2.5 px-5 py-2.5 hover:bg-slate-50">
         <span
-          className={`flex h-4 w-4 shrink-0 items-center justify-center rounded text-[9px] font-bold ${SEVERITY_CLASS[f.severity]}`}
+          className={`flex h-4 w-4 shrink-0 items-center justify-center rounded text-[9px] font-bold ${
+            dim ? "bg-slate-200 text-slate-500" : SEVERITY_CLASS[f.severity]
+          }`}
           title={f.severity}
         >
           {f.severity[0]}
         </span>
-        <span className="min-w-0 flex-1 truncate text-sm text-slate-800">{f.title}</span>
+        <span className={`min-w-0 flex-1 truncate text-sm ${dim ? "text-slate-500" : "text-slate-800"}`}>
+          {f.title}
+        </span>
         {f.status !== "OPEN" ? (
-          <span className="shrink-0 text-[10px] uppercase tracking-wide text-slate-400">
+          <span
+            className={`shrink-0 rounded px-1.5 py-px text-[10px] font-semibold uppercase tracking-wide ring-1 ring-inset ${
+              f.status === "DISMISSED"
+                ? "bg-slate-200 text-slate-600 ring-slate-300"
+                : f.status === "RESOLVED"
+                  ? "bg-emerald-50 text-emerald-700 ring-emerald-200"
+                  : "bg-sky-50 text-sky-700 ring-sky-200"
+            }`}
+          >
             {f.status.toLowerCase()}
           </span>
         ) : null}
@@ -61,7 +80,7 @@ export function FindingRow({
       </summary>
 
       <div className="space-y-2 px-5 pb-4 pl-[42px]">
-        <p className="text-[11px] text-slate-400">
+        <p className="text-[11px] text-slate-500">
           {SOURCE_LABEL[f.source]}
           {f.rule ? ` · ${f.rule.code}` : ""}
         </p>
@@ -138,13 +157,17 @@ export function FindingRow({
               </form>
             ) : (
               <form action={setFindingStatus.bind(null, f.id, "OPEN", undefined)}>
-                <Button type="submit" variant="ghost" className="!px-2 !py-0.5 !text-[11px]">
+                <Button type="submit" variant="secondary" className="!px-2 !py-0.5 !text-[11px]">
                   Reopen
                 </Button>
               </form>
             )}
             <FindingEditor finding={f} />
-            <span className="ml-auto text-[10px] text-slate-400">
+            <span
+              className={`ml-auto text-[10px] font-medium ${
+                f.status === "DISMISSED" ? "text-slate-600" : "text-emerald-700"
+              }`}
+            >
               {f.status === "DISMISSED" ? "Hidden from the partner" : "Visible to the partner"}
             </span>
           </div>
