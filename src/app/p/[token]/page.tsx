@@ -199,12 +199,16 @@ export default async function PartnerView({ params }: { params: Promise<{ token:
       <div className="mt-6 grid gap-6 lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(0,1fr)_minmax(0,480px)]">
         {/* Left: what to change */}
         <div className="lg:min-h-0 lg:overflow-y-auto lg:pr-2 lg:[scrollbar-gutter:stable]">
+          {/* An approved ad has nothing to change, so the heading goes too.
+              Leaving "What to change — nothing flagged" on a settled page asks
+              the reader to process a section that exists only to say it is
+              empty. */}
           <h2 className="mb-2 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
-            What to change {findings.length ? `· ${findings.length}` : ""}
+            {approved ? "Review notes" : `What to change${findings.length ? ` · ${findings.length}` : ""}`}
           </h2>
           {findings.length === 0 ? (
             <p className="rounded-lg border border-slate-200 bg-white px-4 py-6 text-center text-sm text-emerald-700">
-              Nothing flagged on this version.
+              {approved ? "Cleared with no outstanding issues." : "Nothing flagged on this version."}
             </p>
           ) : (
             <ol className="space-y-2.5">
