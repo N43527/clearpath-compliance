@@ -42,33 +42,18 @@ export function ThroughputChart({
   const max = Math.max(1, ...days.flatMap((d) => [d.submitted, d.decided]));
   return (
     <div>
-      {/* Percentage heights need an ancestor with a definite height all the way
-          down. The column div had none, so `h-full` on the bar wrapper resolved
-          to auto and every bar rendered at zero — a chart that looked like it
-          had no data when it had plenty. */}
-      <div className="flex items-end gap-2" style={{ height: 112 }}>
+      {/* Counts sit above their own bar rather than beside the day letter.
+          "T 10/2" read as a date, or a fraction, or anything but two separate
+          figures — a number is only unambiguous when it is touching the thing
+          it describes. */}
+      <div className="flex items-end gap-2" style={{ height: 118 }}>
         {days.map((d) => (
-          <div key={d.label} className="flex h-full min-w-0 flex-1 flex-col items-center gap-1">
-            <div className="flex min-h-0 w-full flex-1 items-end justify-center gap-1">
-              <div
-                title={`${d.submitted} submitted`}
-                className="w-1/2 rounded-t bg-sky-400"
-                style={{ height: `${Math.max(d.submitted ? 4 : 0, (d.submitted / max) * 100)}%` }}
-              />
-              <div
-                title={`${d.decided} decided`}
-                className="w-1/2 rounded-t bg-emerald-500"
-                style={{ height: `${Math.max(d.decided ? 4 : 0, (d.decided / max) * 100)}%` }}
-              />
+          <div key={d.label} className="flex h-full min-w-0 flex-1 flex-col items-center">
+            <div className="flex min-h-0 w-full flex-1 items-end justify-center gap-1 pt-4">
+              <Bar value={d.submitted} max={max} className="bg-sky-400" label="submitted" />
+              <Bar value={d.decided} max={max} className="bg-emerald-500" label="decided" />
             </div>
-            <span className="truncate text-[9px] text-slate-400">
-              {d.label}
-              {d.submitted || d.decided ? (
-                <span className="ml-0.5 tabular-nums text-slate-500">
-                  {d.submitted}/{d.decided}
-                </span>
-              ) : null}
-            </span>
+            <span className="mt-1 text-[10px] text-slate-400">{d.label}</span>
           </div>
         ))}
       </div>
@@ -80,11 +65,33 @@ export function ThroughputChart({
   );
 }
 
-/**
- * Waiting against working. Answers: is the delay a staffing problem or a
- * tooling one? They have different fixes and a single cycle-time number hides
- * which you have.
- */
+function Bar({
+  value,
+  max,
+  className,
+  label,
+}: {
+  value: number;
+  max: number;
+  className: string;
+  label: string;
+}) {
+  return (
+    <div
+      className="relative flex w-1/2 items-end"
+      style={{ height: `${Math.max(value ? 6 : 0, (value / max) * 100)}%` }}
+      title={`${value} ${label}`}
+    >
+      {value > 0 ? (
+        <span className="absolute inset-x-0 -top-4 text-center text-[10px] font-medium tabular-nums text-slate-500">
+          {value}
+        </span>
+      ) : null}
+      <div className={`h-full w-full rounded-t ${className}`} />
+    </div>
+  );
+}
+
 export function TimeSplitChart({ waitingH, workingH }: { waitingH: number; workingH: number }) {
   const total = Math.max(0.01, waitingH + workingH);
   const wPct = (waitingH / total) * 100;

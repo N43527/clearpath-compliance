@@ -327,42 +327,29 @@ export default async function Analytics() {
             {reviewers.map((r) => {
               // "Assigned" was ambiguous: five assigned beside four decided
               // reads as though one is a subset of the other. These count
-              // different things, so they are labelled as different things —
-              // what is on someone's plate right now, and what they have
-              // settled since the beginning.
+              // different things, so they are labelled as different things.
+              //
+              // No load bar either — scaled against the busiest reviewer, two
+              // open items rendered as a full-width bar, which reads as an
+              // emergency rather than a quiet morning. At this volume the
+              // numbers alone are both clearer and more honest.
               const open = submissions.filter(
                 (s) => s.assignedToId === r.id && !["APPROVED", "REJECTED", "WITHDRAWN"].includes(s.status),
               ).length;
-              const busiest = Math.max(
-                1,
-                ...reviewers.map(
-                  (x) =>
-                    submissions.filter(
-                      (s) =>
-                        s.assignedToId === x.id &&
-                        !["APPROVED", "REJECTED", "WITHDRAWN"].includes(s.status),
-                    ).length,
-                ),
-              );
               return (
-                <li key={r.id} className="px-5 py-3">
-                  <div className="flex items-baseline justify-between gap-3">
-                    <span className="text-sm text-slate-800">{r.name ?? r.email}</span>
-                    <span className="text-[11px] text-slate-400">{r.role.toLowerCase()}</span>
+                <li key={r.id} className="flex items-center gap-3 px-5 py-2.5">
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm text-slate-800">{r.name ?? r.email}</p>
+                    <p className="text-[11px] text-slate-400">{r.role.toLowerCase()}</p>
                   </div>
-                  <div className="mt-1.5 flex items-center gap-2.5">
-                    <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-100">
-                      <div
-                        className={`h-full rounded-full ${open === 0 ? "bg-slate-200" : open >= 4 ? "bg-amber-400" : "bg-sky-400"}`}
-                        style={{ width: `${(open / busiest) * 100}%` }}
-                      />
-                    </div>
-                    <span className="tnum shrink-0 text-xs text-slate-600">
-                      <span className="font-medium text-slate-900">{open}</span> open now
-                    </span>
-                    <span className="tnum shrink-0 text-xs text-slate-500">
-                      <span className="font-medium text-slate-700">{r._count.reviews}</span> decided all time
-                    </span>
+                  <div className="shrink-0 text-right">
+                    <p className="tnum text-sm font-semibold text-slate-900">{open}</p>
+                    <p className="text-[10px] text-slate-400">open now</p>
+                  </div>
+                  <div className="w-px self-stretch bg-slate-100" />
+                  <div className="shrink-0 text-right">
+                    <p className="tnum text-sm font-semibold text-slate-700">{r._count.reviews}</p>
+                    <p className="text-[10px] text-slate-400">decided</p>
                   </div>
                 </li>
               );
