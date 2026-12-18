@@ -27,17 +27,23 @@ import {
   setUrl,
   toggleUrl,
 } from "@/lib/queueFilters";
+import type { Stage } from "@/lib/queueFilters";
 import type { Severity } from "@prisma/client";
 
 export const dynamic = "force-dynamic";
 
-const SORT_LABEL = {
-  due: "Due date",
-  risk: "Risk",
-  findings: "Findings",
-  created: "Submitted",
-  ref: "Reference",
-} as const;
+// The first column means different things in different stages: an SLA
+// deadline while work is live, the moment it was settled once it is not.
+// Renaming the column but not the sort control left the menu offering "Due
+// date" while it actually sorted by decision time.
+const sortLabels = (stage: Stage) =>
+  ({
+    due: stage === "done" ? "Decided" : "Due date",
+    risk: "Risk",
+    findings: "Findings",
+    created: "Submitted",
+    ref: "Reference",
+  }) as const;
 
 export default async function Queue({
   searchParams,
@@ -162,6 +168,7 @@ export default async function Queue({
     ]),
   ) as Record<string, number>;
 
+  const SORT_LABEL = sortLabels(q.stage);
   const nActive = activeCount(q);
   const sortHref = (col: typeof q.sort) =>
     setUrl(q, { sort: col, dir: q.sort === col && q.dir === "asc" ? "desc" : "asc" });
