@@ -42,6 +42,33 @@ export default async function Notifications() {
 
   const unread = mine.filter((n) => !n.readAt).length;
 
+  /**
+   * Collapse repeats of the same event on the same submission.
+   *
+   * Three "partner sent a revision" rows for one submission is three
+   * interruptions for one piece of work, and the first two are obsolete the
+   * moment the third arrives. A feed that repeats itself stops being read, and
+   * an ignored feed is worse than none because people stop trusting it.
+   *
+   * Grouping is by submission plus event kind, keyed off the subject after the
+   * reference. The newest row represents the group and carries a count.
+   */
+  type Row = (typeof mine)[number];
+  const groups: { head: Row; count: number; unread: number }[] = [];
+  const seen = new Map<string, number>();
+  for (const n of mine) {
+    const kind = n.subject.replace(/^CP-\d+\s*[—-]\s*/, "");
+    const key = `${n.submissionId ?? n.id}:${kind}`;
+    const at = seen.get(key);
+    if (at === undefined) {
+      seen.set(key, groups.length);
+      groups.push({ head: n, count: 1, unread: n.readAt ? 0 : 1 });
+    } else {
+      groups[at].count += 1;
+      if (!n.readAt) groups[at].unread += 1;
+    }
+  }
+
   return (
     <div className="mx-auto max-w-4xl space-y-6">
       <div className="flex items-end justify-between gap-3">
@@ -64,21 +91,27 @@ export default async function Notifications() {
         <h2 className="border-b border-slate-200 px-5 py-2.5 text-xs font-semibold uppercase tracking-wide text-slate-500">
           For you
         </h2>
-        {mine.length === 0 ? (
+        {groups.length === 0 ? (
           <EmptyState title="Nothing yet" body="Submissions, revisions and partner replies will appear here." />
         ) : (
           <ul className="divide-y divide-slate-100">
-            {mine.map((n) => (
-              <li key={n.id} className={n.readAt ? "" : "bg-sky-50/40"}>
-                <Link href={n.actionUrl ?? "/queue"} className="block px-5 py-3 transition hover:bg-slate-50">
+            {groups.map(({ head, count, unread: u }) => (
+              <li key={head.id} className={u ? "bg-sky-50/40" : ""}>
+                <Link href={head.actionUrl ?? "/queue"} className="block px-5 py-3 transition hover:bg-slate-50">
                   <div className="flex items-baseline gap-2">
-                    {!n.readAt ? <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-sky-500" /> : null}
-                    <span className="text-sm font-medium text-slate-800">{n.subject}</span>
+                    {u ? <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-sky-500" /> : null}
+                    <span className="text-sm font-medium text-slate-800">{head.subject}</span>
+                    {count > 1 ? (
+                      <span className="shrink-0 rounded bg-slate-200 px-1.5 text-[10px] font-semibold text-slate-600">
+                        ×{count}
+                      </span>
+                    ) : null}
                     <span className="ml-auto shrink-0 text-[11px] text-slate-400">
-                      {relativeTime(n.createdAt)}
+                      {count > 1 ? "latest " : ""}
+                      {relativeTime(head.createdAt)}
                     </span>
                   </div>
-                  <p className="mt-0.5 text-xs leading-relaxed text-slate-600">{n.body}</p>
+                  <p className="mt-0.5 text-xs leading-relaxed text-slate-600">{head.body}</p>
                 </Link>
               </li>
             ))}
