@@ -42,22 +42,33 @@ export function ThroughputChart({
   const max = Math.max(1, ...days.flatMap((d) => [d.submitted, d.decided]));
   return (
     <div>
-      <div className="flex items-end gap-2" style={{ height: 96 }}>
+      {/* Percentage heights need an ancestor with a definite height all the way
+          down. The column div had none, so `h-full` on the bar wrapper resolved
+          to auto and every bar rendered at zero — a chart that looked like it
+          had no data when it had plenty. */}
+      <div className="flex items-end gap-2" style={{ height: 112 }}>
         {days.map((d) => (
-          <div key={d.label} className="flex min-w-0 flex-1 flex-col items-center gap-1">
-            <div className="flex h-full w-full items-end justify-center gap-0.5">
+          <div key={d.label} className="flex h-full min-w-0 flex-1 flex-col items-center gap-1">
+            <div className="flex min-h-0 w-full flex-1 items-end justify-center gap-1">
               <div
                 title={`${d.submitted} submitted`}
                 className="w-1/2 rounded-t bg-sky-400"
-                style={{ height: `${(d.submitted / max) * 100}%` }}
+                style={{ height: `${Math.max(d.submitted ? 4 : 0, (d.submitted / max) * 100)}%` }}
               />
               <div
                 title={`${d.decided} decided`}
                 className="w-1/2 rounded-t bg-emerald-500"
-                style={{ height: `${(d.decided / max) * 100}%` }}
+                style={{ height: `${Math.max(d.decided ? 4 : 0, (d.decided / max) * 100)}%` }}
               />
             </div>
-            <span className="truncate text-[9px] text-slate-400">{d.label}</span>
+            <span className="truncate text-[9px] text-slate-400">
+              {d.label}
+              {d.submitted || d.decided ? (
+                <span className="ml-0.5 tabular-nums text-slate-500">
+                  {d.submitted}/{d.decided}
+                </span>
+              ) : null}
+            </span>
           </div>
         ))}
       </div>
@@ -78,22 +89,38 @@ export function TimeSplitChart({ waitingH, workingH }: { waitingH: number; worki
   const total = Math.max(0.01, waitingH + workingH);
   const wPct = (waitingH / total) * 100;
   const fmt = (h: number) => (h < 1 ? `${Math.round(h * 60)}m` : `${h.toFixed(1)}h`);
+
   return (
     <div>
-      <div className="flex h-7 overflow-hidden rounded-md">
-        <div className="flex items-center justify-center bg-amber-400 text-[10px] font-semibold text-amber-950" style={{ width: `${wPct}%` }}>
-          {wPct > 18 ? fmt(waitingH) : ""}
-        </div>
-        <div className="flex items-center justify-center bg-slate-700 text-[10px] font-semibold text-white" style={{ width: `${100 - wPct}%` }}>
-          {100 - wPct > 18 ? fmt(workingH) : ""}
-        </div>
+      {/* The numbers are printed, not written inside the bars. A segment is
+          only wide enough to hold its label when it is the large one, so the
+          figure you most want — how long work sits waiting — was the one that
+          disappeared. */}
+      <div className="mb-2 flex items-baseline justify-between gap-4">
+        <span className="text-sm">
+          <span className="tnum font-semibold text-amber-700">{fmt(waitingH)}</span>{" "}
+          <span className="text-xs text-slate-500">waiting for a human</span>
+        </span>
+        <span className="text-sm">
+          <span className="tnum font-semibold text-slate-700">{fmt(workingH)}</span>{" "}
+          <span className="text-xs text-slate-500">under review</span>
+        </span>
       </div>
-      <div className="mt-2 flex justify-between text-[10px]">
+
+      <div className="flex h-5 overflow-hidden rounded-md">
+        <div className="bg-amber-400" style={{ width: `${wPct}%` }} />
+        <div className="bg-slate-700" style={{ width: `${100 - wPct}%` }} />
+      </div>
+
+      <div className="mt-1.5 flex justify-between text-[10px]">
         <span className="text-amber-700">
-          <span className="font-semibold">{Math.round(wPct)}%</span> waiting for a human — routing and staffing
+          <span className="font-semibold">{Math.round(wPct)}%</span> &mdash; routing and staffing
+        </span>
+        <span className="text-slate-500">
+          <span className="tnum font-medium text-slate-700">{fmt(total)}</span> total
         </span>
         <span className="text-slate-600">
-          <span className="font-semibold">{Math.round(100 - wPct)}%</span> under review — tooling
+          <span className="font-semibold">{Math.round(100 - wPct)}%</span> &mdash; tooling
         </span>
       </div>
     </div>

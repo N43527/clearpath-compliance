@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { auth } from "@/auth";
+import Link from "next/link";
 import { prisma } from "@/lib/prisma";
 import { Badge, Card, CardHeader, Metric } from "@/components/ui";
 import { Explainer } from "@/components/Explainer";
@@ -225,7 +226,7 @@ export default async function Analytics() {
       <div className="grid gap-5 lg:grid-cols-2">
         <ChartFrame
           title="Where findings come from"
-          insight="Reviewer-raised findings are the screens' blind spots. If that share grows, the rule library needs work."
+          insight="The system marking its own homework. Anything a reviewer had to raise by hand is something both screens missed — if that slice grows, the rule library has a gap."
         >
           <SourceSplitChart
             rule={findings.filter((f) => f.source === "RULE").length}
@@ -256,18 +257,41 @@ export default async function Analytics() {
         <Card>
           <CardHeader title="Most frequent findings" subtitle="Fix these at the source" />
           <ul className="divide-y divide-slate-100">
-            {topRules.map(([code, r]) => (
-              <li key={code} className="flex items-center gap-3 px-5 py-2.5">
-                <Badge className={`${SEVERITY_CLASS[r.severity as "BLOCKER"]} ring-transparent shrink-0`}>
-                  {r.severity}
-                </Badge>
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm text-slate-800">{r.title}</p>
-                  <p className="font-mono text-[11px] text-slate-500">{code}</p>
-                </div>
-                <span className="tnum shrink-0 text-sm font-medium text-slate-900">{r.count}</span>
-              </li>
-            ))}
+            {topRules.map(([code, r]) => {
+              // AD_HOC is not a rule — it is the bucket for findings a reviewer
+              // wrote by hand, which is why it has no citation to link to.
+              const adHoc = code === "AD_HOC";
+              const body = (
+                <>
+                  <Badge className={`${SEVERITY_CLASS[r.severity as "BLOCKER"]} ring-transparent shrink-0`}>
+                    {r.severity}
+                  </Badge>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm text-slate-800">{r.title}</p>
+                    <p className="font-mono text-[11px] text-slate-500">
+                      {adHoc ? "raised by a reviewer — no rule" : code}
+                    </p>
+                  </div>
+                  <span className="tnum shrink-0 text-sm font-medium text-slate-900">{r.count}</span>
+                  {!adHoc ? <span className="shrink-0 text-slate-300">›</span> : null}
+                </>
+              );
+              return (
+                <li key={code}>
+                  {adHoc ? (
+                    <div className="flex items-center gap-3 px-5 py-2.5">{body}</div>
+                  ) : (
+                    <Link
+                      href={`/rules?code=${code}#${code}`}
+                      className="flex items-center gap-3 px-5 py-2.5 transition hover:bg-slate-50"
+                      title="Open this rule in the library"
+                    >
+                      {body}
+                    </Link>
+                  )}
+                </li>
+              );
+            })}
           </ul>
         </Card>
 
@@ -295,20 +319,54 @@ export default async function Analytics() {
         </Card>
 
         <Card>
-          <CardHeader title="Reviewer load" />
+          <CardHeader
+            title="Reviewer load"
+            subtitle="Open work is what they are holding now; decisions are all time"
+          />
           <ul className="divide-y divide-slate-100">
-            {reviewers.map((r) => (
-              <li key={r.id} className="flex items-center justify-between px-5 py-2.5">
-                <div>
-                  <p className="text-sm text-slate-800">{r.name ?? r.email}</p>
-                  <p className="text-[11px] text-slate-500">{r.role.toLowerCase()}</p>
-                </div>
-                <div className="flex gap-4 text-xs text-slate-600">
-                  <span><span className="tnum font-medium text-slate-900">{r._count.assigned}</span> assigned</span>
-                  <span><span className="tnum font-medium text-slate-900">{r._count.reviews}</span> decided</span>
-                </div>
-              </li>
-            ))}
+            {reviewers.map((r) => {
+              // "Assigned" was ambiguous: five assigned beside four decided
+              // reads as though one is a subset of the other. These count
+              // different things, so they are labelled as different things —
+              // what is on someone's plate right now, and what they have
+              // settled since the beginning.
+              const open = submissions.filter(
+                (s) => s.assignedToId === r.id && !["APPROVED", "REJECTED", "WITHDRAWN"].includes(s.status),
+              ).length;
+              const busiest = Math.max(
+                1,
+                ...reviewers.map(
+                  (x) =>
+                    submissions.filter(
+                      (s) =>
+                        s.assignedToId === x.id &&
+                        !["APPROVED", "REJECTED", "WITHDRAWN"].includes(s.status),
+                    ).length,
+                ),
+              );
+              return (
+                <li key={r.id} className="px-5 py-3">
+                  <div className="flex items-baseline justify-between gap-3">
+                    <span className="text-sm text-slate-800">{r.name ?? r.email}</span>
+                    <span className="text-[11px] text-slate-400">{r.role.toLowerCase()}</span>
+                  </div>
+                  <div className="mt-1.5 flex items-center gap-2.5">
+                    <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-100">
+                      <div
+                        className={`h-full rounded-full ${open === 0 ? "bg-slate-200" : open >= 4 ? "bg-amber-400" : "bg-sky-400"}`}
+                        style={{ width: `${(open / busiest) * 100}%` }}
+                      />
+                    </div>
+                    <span className="tnum shrink-0 text-xs text-slate-600">
+                      <span className="font-medium text-slate-900">{open}</span> open now
+                    </span>
+                    <span className="tnum shrink-0 text-xs text-slate-500">
+                      <span className="font-medium text-slate-700">{r._count.reviews}</span> decided all time
+                    </span>
+                  </div>
+                </li>
+              );
+            })}
           </ul>
         </Card>
       </div>

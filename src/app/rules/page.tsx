@@ -17,9 +17,16 @@ export const dynamic = "force-dynamic";
  * it before submitting, and the reviewer never sees it. That is a throughput
  * gain that does not consume any reviewer time at all.
  */
-export default async function Rules() {
+export default async function Rules({
+  searchParams,
+}: {
+  searchParams: Promise<{ code?: string }>;
+}) {
   const session = await auth();
   if (!session?.user) redirect("/signin");
+  // Analytics links here by code, so a finding count can be traced to the rule
+  // that produced it without hunting through twenty-one entries.
+  const { code } = await searchParams;
 
   const [rules, findingStats] = await Promise.all([
     prisma.rule.findMany({ orderBy: { code: "asc" } }),
@@ -76,7 +83,13 @@ export default async function Rules() {
             const st = stats.get(r.id);
             const dismissRate = st && st.fired > 0 ? Math.round((st.dismissed / st.fired) * 100) : null;
             return (
-              <li key={r.id} className="px-5 py-4">
+              <li
+                key={r.id}
+                id={r.code}
+                className={`scroll-mt-20 px-5 py-4 ${
+                  code === r.code ? "bg-amber-50 ring-1 ring-inset ring-amber-200" : ""
+                }`}
+              >
                 <div className="flex flex-wrap items-center gap-2">
                   <Badge className={`${SEVERITY_CLASS[r.severity]} ring-transparent`}>{r.severity}</Badge>
                   <span className="text-sm font-medium text-slate-900">{r.title}</span>
