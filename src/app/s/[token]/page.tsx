@@ -74,7 +74,11 @@ export default async function IntakePage({ params }: { params: Promise<{ token: 
         <p className="mt-1 max-w-2xl text-sm text-slate-600">
           Everything you run about a ClearPath product has to clear compliance first. Paste the copy below and
           check it before you send — most things we send back are fixable in thirty seconds if you catch them
-          here.
+          here. You can also{" "}
+          <a href="/rules" className="underline underline-offset-2 hover:text-slate-900">
+            read every rule we check
+          </a>
+          , with the regulation behind each one.
         </p>
         {awaitingThem > 0 ? (
           <p className="mt-2 text-sm text-amber-700">

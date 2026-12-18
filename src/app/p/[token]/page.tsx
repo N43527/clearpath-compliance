@@ -344,6 +344,11 @@ export default async function PartnerView({ params }: { params: Promise<{ token:
         <br />
         To send us a different ad, use the intake link your ClearPath contact gave you — we keep the two
         separate so forwarding this page never hands over more than this one ad.
+        <br />
+        <a href="/rules" className="underline underline-offset-2 hover:text-slate-600">
+          Read the full rule library
+        </a>{" "}
+        — every check we run, with the regulation behind it.
       </p>
     </div>
   );

@@ -2,8 +2,7 @@ import { redirect } from "next/navigation";
 import { auth } from "@/auth";
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
-import { Badge, Card, CardHeader, Metric } from "@/components/ui";
-import { Explainer } from "@/components/Explainer";
+import { Card, CardHeader, Metric } from "@/components/ui";
 import {
   ChartFrame,
   PartnerQualityChart,
@@ -171,15 +170,6 @@ export default async function Analytics() {
         </p>
       </div>
 
-      <Explainer title="What to read here">
-        The brief was that review bottlenecks growth, so these are the numbers that would settle whether it still
-        does. <span className="font-medium">Queue latency</span> is how long work waits for a human &mdash; a
-        staffing and routing problem. <span className="font-medium">Cycle time</span> is the whole journey to a
-        decision. <span className="font-medium">Precision</span> is the share of automated findings a reviewer did
-        not throw out: if it drops, reviewers stop trusting the screen and the throughput gain goes with it.{" "}
-        <span className="font-medium">First-pass approval</span> is the one to actually optimise &mdash; every
-        revision is a round trip that did not have to happen.
-      </Explainer>
 
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         <Metric label="Submissions" value={submissions.length} hint={`${decided.length} decided`} />
@@ -263,9 +253,14 @@ export default async function Analytics() {
               const adHoc = code === "AD_HOC";
               const body = (
                 <>
-                  <Badge className={`${SEVERITY_CLASS[r.severity as "BLOCKER"]} ring-transparent shrink-0`}>
+                  {/* Fixed width: BLOCKER and INFO are very different lengths,
+                      so sizing the badge to its text left every title starting
+                      at a different x position down the column. */}
+                  <span
+                    className={`${SEVERITY_CLASS[r.severity as "BLOCKER"]} inline-flex w-[4.5rem] shrink-0 items-center justify-center rounded px-1.5 py-0.5 text-[11px] font-medium`}
+                  >
                     {r.severity}
-                  </Badge>
+                  </span>
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm text-slate-800">{r.title}</p>
                     <p className="font-mono text-[11px] text-slate-500">

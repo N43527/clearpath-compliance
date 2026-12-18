@@ -95,7 +95,7 @@ export default async function SubmissionDetail({
     <div className="mx-auto max-w-5xl space-y-6">
       {/* ── Header ───────────────────────────────────────────── */}
       <div>
-        <Link href={isStaff ? "/queue" : "/submissions"} className="text-xs text-slate-400 hover:text-slate-700">
+        <Link href="/queue" className="text-xs text-slate-400 hover:text-slate-700">
           ← Back
         </Link>
 

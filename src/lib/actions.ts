@@ -63,7 +63,6 @@ export async function submitCreative(formData: FormData) {
   });
 
   revalidatePath("/queue");
-  revalidatePath("/submissions");
   redirect(`/submissions/${submission.id}`);
 }
 

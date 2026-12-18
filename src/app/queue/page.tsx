@@ -52,7 +52,7 @@ export default async function Queue({
 }) {
   const session = await auth();
   if (!session?.user) redirect("/signin");
-  if (session.user.role === "PARTNER") redirect("/submissions");
+  if (session.user.role === "PARTNER") redirect("/rules");
 
   const sp = await searchParams;
   const q = parseQuery(sp);

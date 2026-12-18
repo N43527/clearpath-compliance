@@ -23,7 +23,7 @@ export const dynamic = "force-dynamic";
 export default async function Notifications() {
   const session = await auth();
   if (!session?.user) redirect("/signin");
-  if (session.user.role === "PARTNER") redirect("/submissions");
+  if (session.user.role === "PARTNER") redirect("/rules");
 
   const [mine, emails] = await Promise.all([
     prisma.notification.findMany({

@@ -1,8 +1,5 @@
-import { redirect } from "next/navigation";
-import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import { Badge, Card, CardHeader, Metric } from "@/components/ui";
-import { Explainer } from "@/components/Explainer";
 import { CHANNEL_LABEL, PRODUCT_LABEL, SEVERITY_CLASS } from "@/lib/format";
 import { SEVERITY_ORDER } from "@/lib/rules";
 
@@ -22,8 +19,10 @@ export default async function Rules({
 }: {
   searchParams: Promise<{ code?: string }>;
 }) {
-  const session = await auth();
-  if (!session?.user) redirect("/signin");
+  // No sign-in required. The whole argument for publishing the rules is that
+  // a partner who can read them fixes the problem before submitting — and a
+  // partner reaches this product through a link, not an account. Gating the
+  // one page meant for them behind a login made the claim false.
   // Analytics links here by code, so a finding count can be traced to the rule
   // that produced it without hunting through twenty-one entries.
   const { code } = await searchParams;
@@ -60,14 +59,6 @@ export default async function Rules({
         </p>
       </div>
 
-      <Explainer title="Why this page is public to partners">
-        Most rejected affiliate creative is not malicious &mdash; the partner did not know that an advertised rate
-        has to be stated as an APR. Publishing the rules with their citations lets them fix it before submitting,
-        so the reviewer never sees it at all. <span className="font-medium">Deterministic</span> rules are
-        objective and run free; <span className="font-medium">judgment</span> rules are assessed by the AI screen.
-        The <span className="font-medium">% dismissed</span> figure is how a bad rule gets caught: a check
-        reviewers keep overriding needs rewriting, not enforcing.
-      </Explainer>
 
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         <Metric label="Rules" value={rules.length} />
