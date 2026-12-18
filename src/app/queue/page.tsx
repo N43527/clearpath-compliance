@@ -5,7 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { Badge, EmptyState, LinkButton, RiskBar } from "@/components/ui";
 import { Tooltip } from "@/components/Tooltip";
 import { OwnerSelect } from "@/components/OwnerSelect";
-import { FilterChip, MenuGroup, MenuItem, Popover } from "@/components/FilterBar";
+import { FilterChip, MenuGroup, MenuItem, MenuLink, Popover } from "@/components/FilterBar";
 import {
   CHANNEL_LABEL,
   PRODUCT_LABEL,
@@ -267,14 +267,7 @@ export default async function Queue({
         <Popover label="Views" align="right">
           <MenuGroup label="Saved views">
             {SAVED_VIEWS.map((v) => (
-              <Link
-                key={v.label}
-                href={v.href}
-                className="block px-3 py-1.5 transition hover:bg-slate-50"
-              >
-                <span className="block text-xs font-medium text-slate-800">{v.label}</span>
-                <span className="block text-[10px] text-slate-400">{v.hint}</span>
-              </Link>
+              <MenuLink key={v.label} href={v.href} title={v.label} hint={v.hint} />
             ))}
           </MenuGroup>
         </Popover>

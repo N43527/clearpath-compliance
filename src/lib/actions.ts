@@ -329,3 +329,55 @@ export async function precheck(input: {
 
   return { findings, blockers, riskScore, productType: input.productType, channel: input.channel };
 }
+
+/**
+ * Revise through a capability link, with no signed-in user.
+ *
+ * The token is re-resolved here rather than trusted from the page render. A
+ * server action is a public endpoint: anyone can post to it with any argument,
+ * so the fact that the page already checked the token proves nothing about
+ * this request.
+ */
+export async function reviseViaLink(token: string, formData: FormData) {
+  const { resolveShareLink } = await import("./shareLinks");
+  const link = await resolveShareLink(token);
+  if (!link.ok) throw new Error("This link is no longer valid.");
+
+  const submission = await prisma.submission.findUnique({
+    where: { id: link.submissionId },
+    select: { status: true, submittedById: true },
+  });
+  if (!submission) throw new Error("Submission not found.");
+
+  // A link holder may only revise work that was actually sent back to them.
+  // Without this, a stale link could be used to overwrite an approved creative.
+  if (!["CHANGES_REQUESTED", "REJECTED"].includes(submission.status)) {
+    throw new Error("This submission is not currently awaiting changes.");
+  }
+
+  const bodyCopy = String(formData.get("bodyCopy") ?? "");
+  if (bodyCopy.trim().length < 10) throw new Error("Body copy is required.");
+
+  await createRevision(link.submissionId, submission.submittedById, {
+    headline: String(formData.get("headline") ?? "") || undefined,
+    bodyCopy,
+    disclosure: String(formData.get("disclosure") ?? "") || undefined,
+    changeNote: "Revised by the partner via a share link.",
+  });
+
+  revalidatePath(`/p/${token}`);
+  revalidatePath("/queue");
+}
+
+/** Issue (or re-issue) the partner link for a submission. */
+export async function issueShareLink(submissionId: string) {
+  const user = await requireUser(["REVIEWER", "MANAGER", "ADMIN"]);
+  const { createShareLink } = await import("./shareLinks");
+  const link = await createShareLink(submissionId, user.id);
+  await recordAudit("LINK_ISSUED", "Partner link issued; any previous link was revoked.", {
+    submissionId,
+    actorId: user.id,
+  });
+  revalidatePath(`/submissions/${submissionId}`);
+  return link.token;
+}

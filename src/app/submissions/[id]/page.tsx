@@ -6,6 +6,7 @@ import { Badge, Button, Field, inputClass } from "@/components/ui";
 import { Tooltip } from "@/components/Tooltip";
 import { DiffBadge, FieldDiff } from "@/components/Diff";
 import { FindingRow } from "@/components/Finding";
+import { ShareLinkPanel } from "@/components/ShareLinkPanel";
 import { versionDelta } from "@/lib/versionDelta";
 import {
   CHANNEL_LABEL,
@@ -58,6 +59,7 @@ export default async function SubmissionDetail({
         },
       },
       comments: { include: { author: true }, orderBy: { createdAt: "asc" } },
+      shareLinks: { where: { revokedAt: null }, orderBy: { createdAt: "desc" }, take: 1 },
       auditEvents: { include: { actor: true }, orderBy: { createdAt: "desc" }, take: 20 },
     },
   });
@@ -399,6 +401,24 @@ export default async function SubmissionDetail({
               </div>
             </form>
           </details>
+        </Section>
+      ) : null}
+
+      {isStaff ? (
+        <Section title="Partner link" meta="Share without an account">
+          <ShareLinkPanel
+            submissionId={submission.id}
+            existing={
+              submission.shareLinks[0]
+                ? {
+                    token: submission.shareLinks[0].token,
+                    expiresAt: submission.shareLinks[0].expiresAt.toISOString(),
+                    useCount: submission.shareLinks[0].useCount,
+                    lastUsedAt: submission.shareLinks[0].lastUsedAt?.toISOString() ?? null,
+                  }
+                : null
+            }
+          />
         </Section>
       ) : null}
 

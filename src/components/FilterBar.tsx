@@ -1,21 +1,21 @@
+"use client";
+
 import Link from "next/link";
-import type { ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 /**
  * Notion-style filter toolbar.
  *
- * The previous version rendered every value of every facet inline — about
- * twenty-five clickable words stacked in a block. That is not a filter UI, it
- * is a tag cloud: the full option space is always on screen whether or not you
- * want it, and nothing distinguishes "available" from "applied".
+ * The first version rendered every value of every facet inline — about
+ * twenty-five clickable words with nothing distinguishing "available" from
+ * "applied". This inverts it: resting state is a search box and three quiet
+ * buttons, options live behind popovers, and what is applied shows as chips.
  *
- * This inverts it. Resting state is a search box and two quiet buttons.
- * Options live behind a popover, and what is currently applied shows as chips.
- * You only see the option space when you ask for it.
- *
- * Built on <details>/<summary> so it works without client JS. The trade is that
- * popovers do not close when you click elsewhere on the page — acceptable for
- * a menu you close by picking something.
+ * The second version built those popovers on <details>/<summary> to avoid
+ * client JS. That trade did not hold: two menus could sit open on top of each
+ * other, and neither closed when you clicked away, which is exactly the
+ * behaviour a popover exists to avoid. It is now a small client component with
+ * outside-click and Escape handling. The right amount of JS here is not zero.
  */
 
 export function Popover({
@@ -29,23 +29,56 @@ export function Popover({
   children: ReactNode;
   align?: "left" | "right";
 }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointer = (e: MouseEvent) => {
+      if (!ref.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    // Capture phase, so a click on another trigger closes this one before that
+    // trigger toggles itself open — otherwise both end up visible.
+    document.addEventListener("mousedown", onPointer, true);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onPointer, true);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
   return (
-    <details className="group/pop relative">
-      <summary className="flex cursor-pointer list-none items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-600 transition hover:border-slate-300 hover:text-slate-900 group-open/pop:border-slate-400 group-open/pop:text-slate-900">
+    <div ref={ref} className="relative">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen((v) => !v)}
+        className={`flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-medium transition ${
+          open
+            ? "border-slate-400 bg-white text-slate-900"
+            : "border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:text-slate-900"
+        }`}
+      >
         {label}
         {count ? (
           <span className="rounded bg-slate-900 px-1 text-[10px] font-semibold text-white">{count}</span>
         ) : null}
-        <span className="text-slate-400 transition group-open/pop:rotate-180">⌄</span>
-      </summary>
-      <div
-        className={`absolute top-full z-40 mt-1 max-h-[22rem] w-60 overflow-y-auto rounded-lg border border-slate-200 bg-white py-1 shadow-lg ${
-          align === "right" ? "right-0" : "left-0"
-        }`}
-      >
-        {children}
-      </div>
-    </details>
+        <span className={`text-slate-400 transition ${open ? "rotate-180" : ""}`}>⌄</span>
+      </button>
+
+      {open ? (
+        <div
+          className={`absolute top-full z-40 mt-1 max-h-[22rem] w-60 overflow-y-auto rounded-lg border border-slate-200 bg-white py-1 shadow-lg ${
+            align === "right" ? "right-0" : "left-0"
+          }`}
+        >
+          {children}
+        </div>
+      ) : null}
+    </div>
   );
 }
 
@@ -58,20 +91,9 @@ export function MenuGroup({ label, children }: { label: string; children: ReactN
   );
 }
 
-export function MenuItem({
-  href,
-  on,
-  children,
-}: {
-  href: string;
-  on?: boolean;
-  children: ReactNode;
-}) {
+export function MenuItem({ href, on, children }: { href: string; on?: boolean; children: ReactNode }) {
   return (
-    <Link
-      href={href}
-      className="flex items-center gap-2 px-3 py-1.5 text-xs text-slate-700 transition hover:bg-slate-50"
-    >
+    <Link href={href} className="flex items-center gap-2 px-3 py-1.5 text-xs text-slate-700 transition hover:bg-slate-50">
       <span
         className={`flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded border text-[9px] ${
           on ? "border-slate-900 bg-slate-900 text-white" : "border-slate-300"
@@ -84,22 +106,22 @@ export function MenuItem({
   );
 }
 
-/** An applied filter. Clicking it removes that one. */
-export function FilterChip({
-  field,
-  value,
-  href,
-}: {
-  field: string;
-  value: string;
-  href: string;
-}) {
+export function MenuLink({ href, title, hint }: { href: string; title: string; hint: string }) {
+  return (
+    <Link href={href} className="block px-3 py-1.5 transition hover:bg-slate-50">
+      <span className="block text-xs font-medium text-slate-800">{title}</span>
+      <span className="block text-[10px] text-slate-400">{hint}</span>
+    </Link>
+  );
+}
+
+export function FilterChip({ field, value, href }: { field: string; value: string; href: string }) {
   return (
     <Link
       href={href}
       className="group inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white py-0.5 pl-2 pr-1.5 text-[11px] transition hover:border-slate-300"
     >
-      <span className="text-slate-400">{field}</span>
+      {field ? <span className="text-slate-400">{field}</span> : null}
       <span className="font-medium text-slate-800">{value}</span>
       <span className="text-slate-300 transition group-hover:text-rose-600">×</span>
     </Link>

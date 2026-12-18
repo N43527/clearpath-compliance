@@ -109,6 +109,33 @@ model Partner {
   submissions Submission[]
 }
 
+/**
+ * A capability link to one submission.
+ *
+ * Partners are not all the same. A large affiliate with a compliance team will
+ * happily hold an account; a two-person site running ClearPath as one of forty
+ * offers will not create one to submit a single banner — they will email it,
+ * and the old process survives in that gap.
+ *
+ * So the partner surface is a link, not a login: scoped to one submission,
+ * expiring, revocable, and carrying no rights beyond reading that submission
+ * and revising it.
+ */
+model ShareLink {
+  id           String   @id @default(cuid())
+  token        String   @unique
+  submissionId String
+  submission   Submission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+  createdById  String
+  createdAt    DateTime @default(now())
+  expiresAt    DateTime
+  revokedAt    DateTime?
+  lastUsedAt   DateTime?
+  useCount     Int      @default(0)
+
+  @@index([submissionId])
+}
+
 model Submission {
   id           String           @id @default(cuid())
   reference    String           @unique // human-facing, e.g. CP-2041
@@ -137,6 +164,7 @@ model Submission {
   versions     SubmissionVersion[]
   comments     Comment[]
   auditEvents  AuditEvent[]
+  shareLinks   ShareLink[]
 
   @@index([status, dueAt])
   @@index([assignedToId, status])
