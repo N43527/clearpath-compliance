@@ -6,7 +6,7 @@ import { z } from "zod";
 import { auth } from "@/auth";
 import { prisma } from "./prisma";
 import { createRevision, createSubmission, recordAudit, screenVersion } from "./screening";
-import type { Decision, Role, Severity } from "@prisma/client";
+import type { Channel, Decision, ProductType, Role, Severity } from "@prisma/client";
 
 async function requireUser(roles?: Role[]) {
   const session = await auth();
@@ -760,4 +760,162 @@ export async function checkDraft(
 
   const findings = [...rules, ...ai].sort((a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity]);
   return { ok: true, checksLeft: Math.max(0, allowance - (aiRan ? 1 : 0)), aiRan, findings };
+}
+
+// ------------------------------------------------------------------ intake
+
+/** Issue (or re-issue) a partner's standing intake link. */
+export async function issueIntakeLink(partnerId: string) {
+  const user = await requireUser(["MANAGER", "ADMIN"]);
+  const { createIntakeLink } = await import("./intakeLinks");
+  const link = await createIntakeLink(partnerId, user.id);
+  revalidatePath("/partners");
+  return link.token;
+}
+
+export async function revokeIntakeLink(partnerId: string) {
+  await requireUser(["MANAGER", "ADMIN"]);
+  await prisma.intakeLink.updateMany({
+    where: { partnerId, revokedAt: null },
+    data: { revokedAt: new Date() },
+  });
+  revalidatePath("/partners");
+}
+
+/**
+ * Run the screens against an intake draft, before any submission exists.
+ *
+ * Same contract as checkDraft on the revision page: nothing is persisted and
+ * nobody is notified. The point is that a partner can arrive at a clean first
+ * submission on their own, which is the cheapest review there is — the one
+ * that never reaches a human.
+ */
+export async function checkIntakeDraft(
+  token: string,
+  draft: {
+    productType: ProductType;
+    channel: Channel;
+    headline: string;
+    bodyCopy: string;
+    disclosure: string;
+  },
+) {
+  const { resolveIntakeLink } = await import("./intakeLinks");
+  const link = await resolveIntakeLink(token);
+  if (!link.ok) return { ok: false as const, findings: [], aiRan: false };
+
+  const row = await prisma.intakeLink.findUnique({
+    where: { id: link.linkId },
+    select: { aiCheckCount: true },
+  });
+  const { runDeterministicRules, RULES_BY_CODE, SEVERITY_ORDER } = await import("./rules");
+
+  type DraftFinding = {
+    severity: Severity;
+    title: string;
+    detail: string;
+    suggestion: string | null;
+    excerpt: string | null;
+    source: "RULE" | "AI";
+    citation: string | null;
+  };
+
+  const input = {
+    headline: draft.headline || null,
+    bodyCopy: draft.bodyCopy,
+    disclosure: draft.disclosure || null,
+    landingUrl: null,
+    productType: draft.productType,
+    channel: draft.channel,
+  };
+
+  const rules: DraftFinding[] = runDeterministicRules(input).map((f) => ({
+    severity: f.severity,
+    title: f.title,
+    detail: f.detail,
+    suggestion: f.suggestion ?? null,
+    excerpt: f.excerpt ?? null,
+    source: "RULE",
+    citation: RULES_BY_CODE.get(f.ruleCode)?.citation ?? null,
+  }));
+
+  let ai: DraftFinding[] = [];
+  let aiRan = false;
+  if ((row?.aiCheckCount ?? 0) < 50) {
+    const { screenWithAi } = await import("./ai");
+    const res = await screenWithAi(input);
+    aiRan = res.available;
+    if (res.available) {
+      ai = res.findings.map((f) => ({
+        severity: f.severity,
+        title: f.title,
+        detail: f.detail,
+        suggestion: f.suggestion ?? null,
+        excerpt: f.excerpt ?? null,
+        source: "AI" as const,
+        citation: RULES_BY_CODE.get(f.ruleCode)?.citation ?? null,
+      }));
+      await prisma.intakeLink.update({
+        where: { id: link.linkId },
+        data: { aiCheckCount: { increment: 1 } },
+      });
+    }
+  }
+
+  return {
+    ok: true as const,
+    aiRan,
+    findings: [...rules, ...ai].sort((a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity]),
+  };
+}
+
+/** Create a submission through a partner's intake link. */
+export async function submitViaIntake(token: string, formData: FormData) {
+  const { resolveIntakeLink, recordIntakeUse } = await import("./intakeLinks");
+  const link = await resolveIntakeLink(token);
+  if (!link.ok) throw new Error("This link is no longer valid.");
+
+  const parsed = submissionSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) {
+    throw new Error(parsed.error.issues.map((i) => i.message).join("; "));
+  }
+  const d = parsed.data;
+
+  // The partner on the link is the partner on the submission. The form cannot
+  // choose, because a capability token authorises one partner and nothing else.
+  const partner = await prisma.partner.findUnique({
+    where: { id: link.partnerId },
+    include: { users: { where: { role: "PARTNER" }, take: 1 } },
+  });
+  if (!partner) throw new Error("Partner not found.");
+
+  // Submissions need an author. A partner using a link may have no user row at
+  // all, so fall back to whoever is attached to the partner, then to staff.
+  const author =
+    partner.users[0] ??
+    (await prisma.user.findFirst({ where: { role: { in: ["MANAGER", "ADMIN"] } } }));
+  if (!author) throw new Error("No account available to attribute this to.");
+
+  const submission = await createSubmission({
+    title: d.title,
+    productType: d.productType,
+    channel: d.channel,
+    priority: d.priority,
+    partnerId: link.partnerId,
+    submittedById: author.id,
+    headline: d.headline || undefined,
+    bodyCopy: d.bodyCopy,
+    disclosure: d.disclosure || undefined,
+    landingUrl: d.landingUrl || undefined,
+  });
+
+  await recordIntakeUse(link.linkId);
+
+  // Hand them straight to the page for the ad they just sent, so "what
+  // happened to it" never requires asking anyone.
+  const { createShareLink } = await import("./shareLinks");
+  const share = await createShareLink(submission.id, author.id);
+
+  revalidatePath("/queue");
+  redirect(`/p/${share.token}`);
 }

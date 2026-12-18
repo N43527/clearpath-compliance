@@ -12,6 +12,7 @@ export const metadata: Metadata = {
 const NAV = [
   { href: "/queue", label: "Queue", roles: ["REVIEWER", "MANAGER", "ADMIN"] },
   { href: "/submissions", label: "Submissions", roles: ["PARTNER", "REVIEWER", "MANAGER", "ADMIN"] },
+  { href: "/partners", label: "Partners", roles: ["MANAGER", "ADMIN"] },
   { href: "/analytics", label: "Analytics", roles: ["MANAGER", "ADMIN"] },
   { href: "/precheck", label: "Pre-check", roles: ["PARTNER", "REVIEWER", "MANAGER", "ADMIN"] },
   { href: "/rules", label: "Rule library", roles: ["PARTNER", "REVIEWER", "MANAGER", "ADMIN"] },

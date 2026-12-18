@@ -108,6 +108,7 @@ model Partner {
 
   users       User[]
   submissions Submission[]
+  intakeLinks IntakeLink[]
 }
 
 /**
@@ -139,6 +140,35 @@ model ShareLink {
   aiCheckCount Int      @default(0)
 
   @@index([submissionId])
+}
+
+/**
+ * A standing intake link for one partner.
+ *
+ * ShareLink answers "come and fix this ad". Nothing answered "send us a new
+ * one" — /submissions/new needs an account, and a capability link is scoped to
+ * a submission that does not exist yet. So the only route in for an affiliate
+ * was a ClearPath employee retyping their ad, which is the email-and-paste
+ * step this product exists to delete.
+ *
+ * Issued once when a partner is onboarded, because that is a real contractual
+ * relationship rather than a one-off. Longer lived than a ShareLink for the
+ * same reason, and revocable when the relationship ends.
+ */
+model IntakeLink {
+  id          String   @id @default(cuid())
+  token       String   @unique
+  partnerId   String
+  partner     Partner  @relation(fields: [partnerId], references: [id], onDelete: Cascade)
+  createdById String
+  createdAt   DateTime @default(now())
+  expiresAt   DateTime
+  revokedAt   DateTime?
+  lastUsedAt  DateTime?
+  useCount    Int      @default(0)
+  aiCheckCount Int     @default(0)
+
+  @@index([partnerId])
 }
 
 model Submission {
