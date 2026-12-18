@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { Badge, EmptyState, LinkButton, RiskBar } from "@/components/ui";
 import { Tooltip } from "@/components/Tooltip";
 import { OwnerSelect } from "@/components/OwnerSelect";
+import { FilterChip, MenuGroup, MenuItem, Popover } from "@/components/FilterBar";
 import {
   CHANNEL_LABEL,
   PRODUCT_LABEL,
@@ -29,6 +30,14 @@ import type { Severity } from "@prisma/client";
 export const dynamic = "force-dynamic";
 
 const OPEN_STATUSES = ["SUBMITTED", "SCREENING", "IN_REVIEW", "CHANGES_REQUESTED"];
+const SORT_LABEL = {
+  due: "Due date",
+  risk: "Risk",
+  findings: "Findings",
+  created: "Submitted",
+  ref: "Reference",
+} as const;
+
 const ALL_STATUSES = [
   "SUBMITTED",
   "IN_REVIEW",
@@ -157,90 +166,167 @@ export default async function Queue({
         <LinkButton href="/submissions/new">New submission</LinkButton>
       </div>
 
-      {/* ── Saved views ──────────────────────────────────── */}
-      <div className="flex flex-wrap gap-1.5">
-        {SAVED_VIEWS.map((v) => (
-          <Tooltip key={v.label} content={<p className="text-[11px] text-slate-600">{v.hint}</p>}>
-            <Link
-              href={v.href}
-              className="rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 transition hover:border-slate-400 hover:bg-slate-50"
-            >
-              {v.label}
-            </Link>
-          </Tooltip>
-        ))}
-      </div>
+      {/* ── Toolbar ──────────────────────────────────────── */}
+      <div className="flex flex-wrap items-center gap-2">
+        <form method="GET" className="relative min-w-[220px] flex-1">
+          {q.status.length ? <input type="hidden" name="status" value={q.status.join(",")} /> : null}
+          {q.product.length ? <input type="hidden" name="product" value={q.product.join(",")} /> : null}
+          {q.channel.length ? <input type="hidden" name="channel" value={q.channel.join(",")} /> : null}
+          {q.partner.length ? <input type="hidden" name="partner" value={q.partner.join(",")} /> : null}
+          {q.owner ? <input type="hidden" name="owner" value={q.owner} /> : null}
+          {q.severity ? <input type="hidden" name="severity" value={q.severity} /> : null}
+          {q.overdue ? <input type="hidden" name="overdue" value="1" /> : null}
+          {q.sort !== "due" ? <input type="hidden" name="sort" value={q.sort} /> : null}
+          {q.dir !== "asc" ? <input type="hidden" name="dir" value={q.dir} /> : null}
+          <input
+            name="q"
+            defaultValue={q.q ?? ""}
+            placeholder="Search…"
+            className="w-full rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-800 outline-none placeholder:text-slate-400 focus:border-slate-400"
+          />
+        </form>
 
-      {/* ── Filter bar ───────────────────────────────────── */}
-      <div className="rounded-lg border border-slate-200 bg-white">
-        <div className="flex flex-wrap items-center gap-2 px-3 py-2">
-          <form method="GET" className="flex min-w-[200px] flex-1 items-center gap-1.5">
-            {/* Preserve the other facets when searching. */}
-            {q.status.length ? <input type="hidden" name="status" value={q.status.join(",")} /> : null}
-            {q.product.length ? <input type="hidden" name="product" value={q.product.join(",")} /> : null}
-            {q.channel.length ? <input type="hidden" name="channel" value={q.channel.join(",")} /> : null}
-            {q.partner.length ? <input type="hidden" name="partner" value={q.partner.join(",")} /> : null}
-            {q.owner ? <input type="hidden" name="owner" value={q.owner} /> : null}
-            {q.severity ? <input type="hidden" name="severity" value={q.severity} /> : null}
-            {q.overdue ? <input type="hidden" name="overdue" value="1" /> : null}
-            <input
-              name="q"
-              defaultValue={q.q ?? ""}
-              placeholder="Search reference, title or partner…"
-              className="w-full rounded border-0 bg-slate-50 px-2.5 py-1.5 text-xs text-slate-800 outline-none ring-1 ring-inset ring-slate-200 placeholder:text-slate-400 focus:ring-2 focus:ring-slate-900"
-            />
-          </form>
-
-          <Facet label="Severity">
-            {(["BLOCKER", "HIGH", "MEDIUM"] as Severity[]).map((s) => (
-              <Opt key={s} href={setUrl(q, { severity: q.severity === s ? undefined : s })} on={q.severity === s}>
-                {s[0] + s.slice(1).toLowerCase()}+
-              </Opt>
+        <Popover label="Filter" count={nActive || undefined}>
+          <MenuGroup label="Severity at least">
+            {(["BLOCKER", "HIGH", "MEDIUM"] as Severity[]).map((sev) => (
+              <MenuItem
+                key={sev}
+                href={setUrl(q, { severity: q.severity === sev ? undefined : sev })}
+                on={q.severity === sev}
+              >
+                {sev[0] + sev.slice(1).toLowerCase()}
+              </MenuItem>
             ))}
-          </Facet>
-
-          <Facet label="Owner">
-            <Opt href={setUrl(q, { owner: q.owner === "me" ? undefined : "me" })} on={q.owner === "me"}>Me</Opt>
-            <Opt href={setUrl(q, { owner: q.owner === "none" ? undefined : "none" })} on={q.owner === "none"}>
+          </MenuGroup>
+          <MenuGroup label="Owner">
+            <MenuItem href={setUrl(q, { owner: q.owner === "me" ? undefined : "me" })} on={q.owner === "me"}>
+              Me
+            </MenuItem>
+            <MenuItem href={setUrl(q, { owner: q.owner === "none" ? undefined : "none" })} on={q.owner === "none"}>
               Unassigned
-            </Opt>
-          </Facet>
-
-          <Opt href={setUrl(q, { overdue: q.overdue ? undefined : "1" })} on={q.overdue}>Overdue</Opt>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-t border-slate-100 px-3 py-2">
-          <Facet label="Status">
-            {ALL_STATUSES.map((s) => (
-              <Opt key={s} href={toggleUrl(q, "status", s)} on={q.status.includes(s)}>
-                {STATUS_LABEL[s]}
-              </Opt>
+            </MenuItem>
+            {reviewerOptions.map((r) => (
+              <MenuItem
+                key={r.id}
+                href={setUrl(q, { owner: q.owner === r.id ? undefined : r.id })}
+                on={q.owner === r.id}
+              >
+                {r.label}
+              </MenuItem>
             ))}
-          </Facet>
-          <Facet label="Product">
+          </MenuGroup>
+          <MenuGroup label="Status">
+            {ALL_STATUSES.map((st) => (
+              <MenuItem key={st} href={toggleUrl(q, "status", st)} on={q.status.includes(st)}>
+                {STATUS_LABEL[st]}
+              </MenuItem>
+            ))}
+          </MenuGroup>
+          <MenuGroup label="Product">
             {Object.entries(PRODUCT_LABEL).map(([v, l]) => (
-              <Opt key={v} href={toggleUrl(q, "product", v)} on={q.product.includes(v as never)}>{l}</Opt>
+              <MenuItem key={v} href={toggleUrl(q, "product", v)} on={q.product.includes(v as never)}>
+                {l}
+              </MenuItem>
             ))}
-          </Facet>
-          <Facet label="Channel">
+          </MenuGroup>
+          <MenuGroup label="Channel">
             {Object.entries(CHANNEL_LABEL).map(([v, l]) => (
-              <Opt key={v} href={toggleUrl(q, "channel", v)} on={q.channel.includes(v as never)}>{l}</Opt>
+              <MenuItem key={v} href={toggleUrl(q, "channel", v)} on={q.channel.includes(v as never)}>
+                {l}
+              </MenuItem>
             ))}
-          </Facet>
-          <Facet label="Partner">
+          </MenuGroup>
+          <MenuGroup label="Partner">
             {partners.map((p) => (
-              <Opt key={p.id} href={toggleUrl(q, "partner", p.id)} on={q.partner.includes(p.id)}>
-                {p.name.replace(/ (Media|Partners|Affiliates|In-House Marketing)$/, "")}
-              </Opt>
+              <MenuItem key={p.id} href={toggleUrl(q, "partner", p.id)} on={q.partner.includes(p.id)}>
+                {p.name}
+              </MenuItem>
             ))}
-          </Facet>
-          {nActive > 0 ? (
-            <Link href="/queue" className="ml-auto text-[11px] text-slate-500 underline underline-offset-2 hover:text-slate-900">
-              Clear {nActive}
-            </Link>
-          ) : null}
-        </div>
+          </MenuGroup>
+          <MenuGroup label="Other">
+            <MenuItem href={setUrl(q, { overdue: q.overdue ? undefined : "1" })} on={q.overdue}>
+              Past SLA deadline
+            </MenuItem>
+          </MenuGroup>
+        </Popover>
+
+        <Popover label={`Sort: ${SORT_LABEL[q.sort]}`}>
+          <MenuGroup label="Sort by">
+            {(Object.keys(SORT_LABEL) as (keyof typeof SORT_LABEL)[]).map((col) => (
+              <MenuItem key={col} href={setUrl(q, { sort: col, dir: q.dir })} on={q.sort === col}>
+                {SORT_LABEL[col]}
+              </MenuItem>
+            ))}
+          </MenuGroup>
+          <MenuGroup label="Direction">
+            <MenuItem href={setUrl(q, { dir: "asc" })} on={q.dir === "asc"}>Ascending</MenuItem>
+            <MenuItem href={setUrl(q, { dir: "desc" })} on={q.dir === "desc"}>Descending</MenuItem>
+          </MenuGroup>
+        </Popover>
+
+        <Popover label="Views" align="right">
+          <MenuGroup label="Saved views">
+            {SAVED_VIEWS.map((v) => (
+              <Link
+                key={v.label}
+                href={v.href}
+                className="block px-3 py-1.5 transition hover:bg-slate-50"
+              >
+                <span className="block text-xs font-medium text-slate-800">{v.label}</span>
+                <span className="block text-[10px] text-slate-400">{v.hint}</span>
+              </Link>
+            ))}
+          </MenuGroup>
+        </Popover>
       </div>
+
+      {/* ── Applied filters ──────────────────────────────── */}
+      {nActive > 0 ? (
+        <div className="flex flex-wrap items-center gap-1.5">
+          {q.q ? <FilterChip field="Search" value={q.q} href={setUrl(q, { q: undefined })} /> : null}
+          {q.severity ? (
+            <FilterChip
+              field="Severity"
+              value={`${q.severity[0] + q.severity.slice(1).toLowerCase()}+`}
+              href={setUrl(q, { severity: undefined })}
+            />
+          ) : null}
+          {q.owner ? (
+            <FilterChip
+              field="Owner"
+              value={
+                q.owner === "me"
+                  ? "Me"
+                  : q.owner === "none"
+                    ? "Unassigned"
+                    : reviewerOptions.find((r) => r.id === q.owner)?.label ?? "Someone"
+              }
+              href={setUrl(q, { owner: undefined })}
+            />
+          ) : null}
+          {q.overdue ? <FilterChip field="" value="Overdue" href={setUrl(q, { overdue: undefined })} /> : null}
+          {q.status.map((v) => (
+            <FilterChip key={v} field="Status" value={STATUS_LABEL[v]} href={toggleUrl(q, "status", v)} />
+          ))}
+          {q.product.map((v) => (
+            <FilterChip key={v} field="Product" value={PRODUCT_LABEL[v]} href={toggleUrl(q, "product", v)} />
+          ))}
+          {q.channel.map((v) => (
+            <FilterChip key={v} field="Channel" value={CHANNEL_LABEL[v]} href={toggleUrl(q, "channel", v)} />
+          ))}
+          {q.partner.map((v) => (
+            <FilterChip
+              key={v}
+              field="Partner"
+              value={partners.find((p) => p.id === v)?.name ?? "Partner"}
+              href={toggleUrl(q, "partner", v)}
+            />
+          ))}
+          <Link href="/queue" className="ml-1 text-[11px] text-slate-400 underline underline-offset-2 hover:text-slate-900">
+            Clear all
+          </Link>
+        </div>
+      ) : null}
 
       {/* ── Table ────────────────────────────────────────── */}
       <div className="min-h-[420px] rounded-lg border border-slate-200 bg-white">
@@ -390,28 +476,6 @@ export default async function Queue({
         )}
       </div>
     </div>
-  );
-}
-
-function Facet({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <div className="flex items-center gap-1">
-      <span className="text-[10px] uppercase tracking-wide text-slate-400">{label}</span>
-      {children}
-    </div>
-  );
-}
-
-function Opt({ href, on, children }: { href: string; on?: boolean; children: React.ReactNode }) {
-  return (
-    <Link
-      href={href}
-      className={`rounded px-1.5 py-0.5 text-[11px] font-medium transition ${
-        on ? "bg-slate-900 text-white" : "text-slate-500 hover:bg-slate-100 hover:text-slate-800"
-      }`}
-    >
-      {children}
-    </Link>
   );
 }
 
