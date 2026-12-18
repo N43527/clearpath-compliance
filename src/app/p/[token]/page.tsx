@@ -155,7 +155,7 @@ export default async function PartnerView({ params }: { params: Promise<{ token:
           row height and the sticky element lives one level in. */}
       <div className="mt-6 grid gap-6 lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(0,1fr)_minmax(0,480px)]">
         {/* Left: what to change */}
-        <div className="lg:min-h-0 lg:overflow-y-auto lg:pr-2">
+        <div className="lg:min-h-0 lg:overflow-y-auto lg:pr-2 lg:[scrollbar-gutter:stable]">
           <h2 className="mb-2 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
             What to change {findings.length ? `· ${findings.length}` : ""}
           </h2>
@@ -222,8 +222,14 @@ export default async function PartnerView({ params }: { params: Promise<{ token:
         {/* Right: the ad. The pane scrolls only when the form genuinely does
             not fit — without the overflow it spilled past the clipped shell
             and sat on top of the footer. The fields are sized so that on a
-            normal laptop it fits and no scrollbar appears at all. */}
-        <div className="lg:min-h-0 lg:overflow-y-auto lg:pr-1">
+            normal laptop it fits and no scrollbar appears at all.
+
+            scrollbar-gutter:stable reserves the scrollbar's width whether or
+            not one is showing. Without it, resizing a field across the
+            fits/does-not-fit boundary makes the scrollbar appear or vanish,
+            the pane gains or loses ~15px, and the whole card visibly jumps
+            sideways under the cursor that caused it. */}
+        <div className="lg:min-h-0 lg:overflow-y-auto lg:pr-1 lg:[scrollbar-gutter:stable]">
           <div>
           <h2 className="mb-2 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
             {awaitingThem ? "Your ad — edit it here" : "Your ad"}
