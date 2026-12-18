@@ -9,7 +9,45 @@
 
 import type { Channel, ProductType, Severity, SubmissionStatus } from "@prisma/client";
 
+/**
+ * The three places work can be.
+ *
+ * Status alone did not answer "where do I go to see what is done" — a reviewer
+ * had to know which of eight statuses counted as finished. These group them
+ * into the only three questions anyone actually asks: what have we not started,
+ * what is moving, and what is settled.
+ *
+ * CHANGES_REQUESTED sits in Active rather than Done on purpose. The work is not
+ * finished, it is parked with the partner, and a submission that sits there for
+ * a week is a throughput problem that Done would hide.
+ */
+export const STAGES = {
+  backlog: {
+    label: "Backlog",
+    hint: "Submitted, nobody has picked it up",
+    statuses: ["SUBMITTED", "SCREENING"] as const,
+  },
+  active: {
+    label: "In progress",
+    hint: "Being reviewed, or back with the partner",
+    statuses: ["IN_REVIEW", "CHANGES_REQUESTED"] as const,
+  },
+  done: {
+    label: "Done",
+    hint: "Approved, rejected or withdrawn",
+    statuses: ["APPROVED", "REJECTED", "WITHDRAWN"] as const,
+  },
+} as const;
+
+export type Stage = keyof typeof STAGES;
+export const STAGE_ORDER: Stage[] = ["backlog", "active", "done"];
+
+export function isStage(v: string | undefined): v is Stage {
+  return v === "backlog" || v === "active" || v === "done";
+}
+
 export type QueueQuery = {
+  stage: Stage;
   q?: string;
   status: SubmissionStatus[];
   product: ProductType[];
@@ -35,6 +73,9 @@ function list(v: string | undefined): string[] {
 
 export function parseQuery(sp: Record<string, string | undefined>): QueueQuery {
   return {
+    // Default to the work in flight: a reviewer opening the queue wants what is
+    // moving, not the archive.
+    stage: isStage(sp.stage) ? sp.stage : "active",
     q: sp.q?.trim() || undefined,
     status: list(sp.status) as SubmissionStatus[],
     product: list(sp.product) as ProductType[],
@@ -70,6 +111,7 @@ export function setUrl(q: QueueQuery, patch: Record<string, string | undefined>)
 
 function serialize(q: QueueQuery): Record<string, string> {
   const out: Record<string, string> = {};
+  if (q.stage !== "active") out.stage = q.stage;
   if (q.q) out.q = q.q;
   if (q.status.length) out.status = q.status.join(",");
   if (q.product.length) out.product = q.product.join(",");
@@ -102,12 +144,13 @@ export function activeCount(q: QueueQuery): number {
  * filters at all.
  */
 export const SAVED_VIEWS: { label: string; href: string; hint: string }[] = [
-  { label: "Needs triage", href: "/queue?owner=none", hint: "Unassigned and still open" },
-  { label: "My work", href: "/queue?owner=me", hint: "Assigned to you" },
-  { label: "Blockers", href: "/queue?severity=BLOCKER&dir=asc", hint: "Cannot ship as written" },
+  { label: "Needs triage", href: "/queue?stage=backlog&owner=none", hint: "Submitted and unassigned" },
+  { label: "My work", href: "/queue?owner=me", hint: "In progress and assigned to you" },
+  { label: "Blockers", href: "/queue?severity=BLOCKER", hint: "Cannot ship as written" },
   { label: "Overdue", href: "/queue?overdue=1", hint: "Past the SLA deadline" },
   { label: "Affiliates", href: "/queue?channel=AFFILIATE_LANDING_PAGE,PAID_SOCIAL", hint: "Third-party creative" },
   { label: "Awaiting partner", href: "/queue?status=CHANGES_REQUESTED", hint: "Sent back, not yet revised" },
+  { label: "Recently approved", href: "/queue?stage=done&status=APPROVED&sort=created&dir=desc", hint: "Cleared to run" },
 ];
 
 export function matchesText(

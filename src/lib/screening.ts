@@ -147,9 +147,18 @@ export async function screenVersion(versionId: string, actorId?: string | null) 
 
   const blockers = all.filter((f) => f.severity === "BLOCKER").length;
 
+  // Screening does not start a review — it prepares one. The submission stays
+  // SUBMITTED until a human takes it, which is what makes "backlog" a real
+  // state rather than a status nothing ever sits in. Previously everything
+  // jumped to IN_REVIEW on arrival, so the queue could not distinguish work
+  // nobody had picked up from work someone was actually doing.
+  const submission = await prisma.submission.findUnique({
+    where: { id: version.submissionId },
+    select: { assignedToId: true },
+  });
   await prisma.submission.update({
     where: { id: version.submissionId },
-    data: { status: "IN_REVIEW" },
+    data: { status: submission?.assignedToId ? "IN_REVIEW" : "SUBMITTED" },
   });
 
   await recordAudit(

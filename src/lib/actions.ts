@@ -88,13 +88,16 @@ export async function claimSubmission(submissionId: string) {
   const user = await requireUser(["REVIEWER", "MANAGER", "ADMIN"]);
   const existing = await prisma.submission.findUnique({
     where: { id: submissionId },
-    select: { firstTouchAt: true, reference: true },
+    select: { firstTouchAt: true, reference: true, status: true },
   });
 
   await prisma.submission.update({
     where: { id: submissionId },
     data: {
       assignedToId: user.id,
+      // Taking a submission is what starts the review; screening only prepared
+      // it. Statuses already past review are left alone.
+      status: existing && ["SUBMITTED", "SCREENING"].includes(existing.status) ? "IN_REVIEW" : undefined,
       // firstTouchAt is set once and never overwritten — it measures how long a
       // submission waited for a human, which is the number a manager needs.
       firstTouchAt: existing?.firstTouchAt ?? new Date(),
@@ -120,9 +123,20 @@ export async function assignSubmission(submissionId: string, reviewerId: string 
   const reviewer = reviewerId
     ? await prisma.user.findUnique({ where: { id: reviewerId }, select: { name: true, email: true } })
     : null;
+  const current = await prisma.submission.findUnique({
+    where: { id: submissionId },
+    select: { status: true, firstTouchAt: true },
+  });
+  const inTriage = current && ["SUBMITTED", "SCREENING", "IN_REVIEW"].includes(current.status);
   await prisma.submission.update({
     where: { id: submissionId },
-    data: { assignedToId: reviewerId },
+    data: {
+      assignedToId: reviewerId,
+      // Giving it an owner starts the review; handing it back to the pool
+      // returns it to the backlog where someone will see it.
+      status: inTriage ? (reviewerId ? "IN_REVIEW" : "SUBMITTED") : undefined,
+      firstTouchAt: reviewerId ? current?.firstTouchAt ?? new Date() : current?.firstTouchAt,
+    },
   });
   await recordAudit(
     reviewerId ? "ASSIGNED" : "UNASSIGNED",
