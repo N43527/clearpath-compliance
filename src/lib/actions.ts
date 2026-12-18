@@ -198,6 +198,7 @@ export async function decide(submissionId: string, formData: FormData) {
   });
 
   await updateTrustScore(submissionId);
+  await emailDecision(submissionId, version.id, decision, notes, user.name ?? user.email ?? "the compliance team");
 
   revalidatePath("/queue");
   revalidatePath("/analytics");
@@ -260,6 +261,11 @@ export async function addComment(submissionId: string, formData: FormData) {
   await prisma.comment.create({
     data: { submissionId, authorId: user.id, body, internal, findingId },
   });
+
+  // Internal notes are, by definition, not for the partner.
+  if (!internal && user.role !== "PARTNER") {
+    await emailPartnerComment(submissionId, body, user.name ?? user.email ?? "the compliance team");
+  }
   revalidatePath(`/submissions/${submissionId}`);
 }
 
@@ -380,6 +386,26 @@ export async function reviseViaLink(token: string, formData: FormData) {
     changeNote: "Revised by the partner via a share link.",
   });
 
+  const { notifyStaff, staffRecipients } = await import("./notify");
+  const sub = await prisma.submission.findUnique({
+    where: { id: link.submissionId },
+    select: { reference: true, title: true, assignedToId: true, versions: { select: { id: true } } },
+  });
+  // Tell the person who owns it, or everyone if it is unowned.
+  const targets = sub?.assignedToId
+    ? [{ id: sub.assignedToId }]
+    : await staffRecipients();
+  for (const t of targets) {
+    await notifyStaff({
+      dedupeKey: `revision:${link.submissionId}:${sub?.versions.length}:${t.id}`,
+      toUserId: t.id,
+      subject: `${sub?.reference} — partner sent a revision`,
+      body: `${sub?.title}. The new version has already been screened.`,
+      actionUrl: `/submissions/${link.submissionId}`,
+      submissionId: link.submissionId,
+    });
+  }
+
   revalidatePath(`/p/${token}`);
   revalidatePath("/queue");
 }
@@ -491,6 +517,127 @@ export async function commentViaLink(token: string, formData: FormData) {
     actorId: submission.submittedById,
   });
 
+  {
+    const { notifyStaff, staffRecipients } = await import("./notify");
+    const sub = await prisma.submission.findUnique({
+      where: { id: link.submissionId },
+      select: { reference: true, assignedToId: true },
+    });
+    const targets = sub?.assignedToId ? [{ id: sub.assignedToId }] : await staffRecipients();
+    for (const t of targets) {
+      await notifyStaff({
+        dedupeKey: `partner-comment:${link.submissionId}:${body.slice(0, 40)}:${t.id}`,
+        toUserId: t.id,
+        subject: `${sub?.reference} — partner replied`,
+        body: body.length > 160 ? `${body.slice(0, 160)}…` : body,
+        actionUrl: `/submissions/${link.submissionId}`,
+        submissionId: link.submissionId,
+      });
+    }
+  }
+
   revalidatePath(`/p/${token}`);
   revalidatePath(`/submissions/${link.submissionId}`);
+}
+
+// ------------------------------------------------------------ notifications
+
+/**
+ * Email the partner a decision, with a working link.
+ *
+ * A fresh capability link is minted per decision rather than reusing an old
+ * one. The partner should never have to hunt for the right email, and the
+ * previous link is revoked so only the most recent one works.
+ */
+async function emailDecision(
+  submissionId: string,
+  versionId: string,
+  decision: Decision,
+  notes: string | undefined,
+  reviewerName: string,
+) {
+  const { sendEmail, decisionEmail, appUrl } = await import("./notify");
+  const { createShareLink } = await import("./shareLinks");
+
+  const submission = await prisma.submission.findUnique({
+    where: { id: submissionId },
+    include: { submittedBy: { select: { email: true, id: true } }, partner: true },
+  });
+  if (!submission?.submittedBy.email) return;
+
+  const findings = await prisma.finding.findMany({
+    where: { versionId, status: { not: "DISMISSED" } },
+    select: { severity: true, title: true, suggestion: true },
+    orderBy: { severity: "asc" },
+  });
+
+  const link = await createShareLink(submissionId, submission.submittedBy.id);
+  const linkUrl = appUrl(`/p/${link.token}`);
+
+  const mail = decisionEmail({
+    decision,
+    reference: submission.reference,
+    title: submission.title,
+    reviewerName,
+    notes,
+    findings,
+    linkUrl,
+  });
+
+  await sendEmail({
+    // One email per decision per version, so a double-clicked button cannot
+    // send twice.
+    dedupeKey: `decision:${versionId}:${decision}`,
+    to: submission.submittedBy.email,
+    subject: mail.subject,
+    body: mail.text,
+    html: mail.html,
+    actionUrl: linkUrl,
+    submissionId,
+  });
+}
+
+/** Email the partner when a reviewer replies to them. */
+async function emailPartnerComment(submissionId: string, body: string, author: string) {
+  const { sendEmail, appUrl, escapeHtml } = await import("./notify");
+
+  const submission = await prisma.submission.findUnique({
+    where: { id: submissionId },
+    include: {
+      submittedBy: { select: { email: true } },
+      shareLinks: { where: { revokedAt: null }, orderBy: { createdAt: "desc" }, take: 1 },
+    },
+  });
+  if (!submission?.submittedBy.email) return;
+
+  // Only notify if the partner has somewhere to go. Without a live link there
+  // is nothing actionable in the email.
+  const token = submission.shareLinks[0]?.token;
+  if (!token) return;
+  const linkUrl = appUrl(`/p/${token}`);
+
+  await sendEmail({
+    dedupeKey: `comment:${submissionId}:${body.slice(0, 60)}`,
+    to: submission.submittedBy.email,
+    subject: `${submission.reference} — ${author} replied`,
+    body: `${author} wrote:\n\n${body}\n\nReply here: ${linkUrl}`,
+    html: `<div style="max-width:560px;margin:0 auto;font:14px/1.6 system-ui,-apple-system,sans-serif;color:#0f172a">
+  <div style="font:12px system-ui;color:#94a3b8;margin-bottom:16px">ClearPath Financial · Marketing compliance</div>
+  <div style="font:600 15px system-ui">${escapeHtml(author)} replied on ${escapeHtml(submission.reference)}</div>
+  <div style="background:#f8fafc;border-radius:8px;padding:12px 14px;margin:12px 0;color:#334155">${escapeHtml(body)}</div>
+  <a href="${linkUrl}" style="display:inline-block;background:#0f172a;color:#fff;text-decoration:none;padding:11px 18px;border-radius:8px;font:600 14px system-ui">Reply</a>
+</div>`,
+    actionUrl: linkUrl,
+    submissionId,
+  });
+}
+
+export async function markAllRead() {
+  const user = await requireUser();
+  await prisma.notification.updateMany({
+    where: { toUserId: user.id, readAt: null },
+    data: { readAt: new Date() },
+  });
+  revalidatePath("/notifications");
+  revalidatePath("/queue");
 }

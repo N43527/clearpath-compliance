@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { auth, signOut } from "@/auth";
+import { prisma } from "@/lib/prisma";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -19,6 +20,12 @@ const NAV = [
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const session = await auth();
   const role = session?.user?.role;
+  const unread =
+    session?.user && role !== "PARTNER"
+      ? await prisma.notification.count({
+          where: { toUserId: session.user.id, channel: "IN_APP", readAt: null },
+        })
+      : 0;
   const nav = NAV.filter((n) => (role ? n.roles.includes(role) : false));
 
   return (
@@ -47,6 +54,20 @@ export default async function RootLayout({ children }: { children: React.ReactNo
               </nav>
 
               <div className="ml-auto flex items-center gap-3">
+                {role !== "PARTNER" ? (
+                  <Link
+                    href="/notifications"
+                    aria-label={`Notifications${unread ? `, ${unread} unread` : ""}`}
+                    className="relative rounded-md px-2 py-1.5 text-sm text-slate-500 transition hover:bg-slate-100 hover:text-slate-900"
+                  >
+                    <span aria-hidden>🔔</span>
+                    {unread > 0 ? (
+                      <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-600 px-1 text-[10px] font-semibold text-white">
+                        {unread > 9 ? "9+" : unread}
+                      </span>
+                    ) : null}
+                  </Link>
+                ) : null}
                 <div className="text-right">
                   <div className="text-xs font-medium text-slate-900">{session.user.name ?? session.user.email}</div>
                   <div className="text-[11px] text-slate-500">{role?.toLowerCase()}</div>

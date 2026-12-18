@@ -239,6 +239,27 @@ export async function createSubmission(input: CreateSubmissionInput) {
   });
 
   await screenVersion(submission.versions[0].id, input.submittedById);
+
+  // Tell the queue something arrived. Unassigned by definition at this point,
+  // so everyone who could pick it up hears about it.
+  const { notifyStaff, staffRecipients } = await import("./notify");
+  const screened = await prisma.submissionVersion.findFirst({
+    where: { submissionId: submission.id },
+    select: { aiRiskScore: true, findings: { where: { severity: "BLOCKER" } } },
+  });
+  for (const t of await staffRecipients(input.submittedById)) {
+    await notifyStaff({
+      dedupeKey: `new:${submission.id}:${t.id}`,
+      toUserId: t.id,
+      subject: `${reference} — new submission`,
+      body:
+        `${input.title}. Screened on arrival: risk ${screened?.aiRiskScore ?? "—"}` +
+        `${screened?.findings.length ? `, ${screened.findings.length} blocker(s)` : ", no blockers"}.`,
+      actionUrl: `/submissions/${submission.id}`,
+      submissionId: submission.id,
+    });
+  }
+
   return submission;
 }
 

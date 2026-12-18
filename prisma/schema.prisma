@@ -95,6 +95,7 @@ model User {
   reviews      Review[]
   comments     Comment[]
   auditEvents  AuditEvent[]
+  notifications Notification[]
 }
 
 model Partner {
@@ -165,6 +166,7 @@ model Submission {
   comments     Comment[]
   auditEvents  AuditEvent[]
   shareLinks   ShareLink[]
+  notifications Notification[]
 
   @@index([status, dueAt])
   @@index([assignedToId, status])
@@ -280,6 +282,62 @@ model Comment {
   createdAt    DateTime @default(now())
 
   @@index([submissionId, findingId])
+}
+
+enum NotificationChannel {
+  EMAIL   // partners: they live outside the system and may never log in
+  IN_APP  // compliance staff: they are already in the queue all day
+}
+
+enum NotificationStatus {
+  PENDING
+  SENT
+  FAILED
+  SKIPPED  // no transport configured, or deliberately suppressed
+}
+
+/**
+ * Every notification the system decides to send, recorded before any attempt
+ * to deliver it.
+ *
+ * This is not a fallback for when email is unavailable — it is the production
+ * design. The record is the audit trail ("prove you told the partner on the
+ * 3rd"), the retry source, the debugging surface, and what a resend button
+ * acts on. The provider is transport bolted on top; Mailgun, Postmark and
+ * Resend all assume you keep your own copy.
+ *
+ * `dedupeKey` makes delivery idempotent: a double-clicked Approve produces the
+ * same key twice and the second insert is rejected rather than sending twice.
+ */
+model Notification {
+  id           String   @id @default(cuid())
+  channel      NotificationChannel
+  status       NotificationStatus @default(PENDING)
+
+  submissionId String?
+  submission   Submission? @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+
+  // Email recipients are stored as plain addresses: a partner may not have a
+  // user row at all, which is the whole point of the capability-link model.
+  toEmail      String?
+  toUserId     String?
+  toUser       User?    @relation(fields: [toUserId], references: [id], onDelete: Cascade)
+
+  subject      String
+  body         String   @db.Text   // plain text, also what the in-app item shows
+  html         String?  @db.Text
+  actionUrl    String?
+
+  dedupeKey    String   @unique
+  readAt       DateTime?
+  sentAt       DateTime?
+  error        String?
+  providerId   String?
+
+  createdAt    DateTime @default(now())
+
+  @@index([toUserId, readAt])
+  @@index([submissionId, createdAt])
 }
 
 model AuditEvent {

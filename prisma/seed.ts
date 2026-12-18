@@ -15,6 +15,20 @@ const prisma = new PrismaClient();
 
 const DEMO_PASSWORD = "clearpath2026";
 
+/**
+ * Partner addresses are real and deliverable; staff addresses stay on .test.
+ *
+ * Only partners receive email, and .test is reserved by RFC 2606 — it has no
+ * DNS and no mail servers, so nothing can ever be delivered to it. Plus
+ * addressing keeps every partner a distinct, filterable address that still
+ * lands in one real inbox.
+ */
+const PARTNER_INBOX = process.env.DEMO_PARTNER_INBOX || "nivedh@gmail.com";
+const partnerAddress = (tag: string) => {
+  const [local, domain] = PARTNER_INBOX.split("@");
+  return `${local}+${tag}@${domain}`;
+};
+
 async function main() {
   console.log("Seeding rule library...");
   for (const r of RULES) {
@@ -74,10 +88,10 @@ async function main() {
       create: { email: "reviewer2@clearpath.test", name: "Priya Raman", role: "REVIEWER", passwordHash },
     }),
     prisma.user.upsert({
-      where: { email: "partner@ratescout.test" },
+      where: { email: partnerAddress("ratescout") },
       update: { role: "PARTNER", partnerId: rateScout.id, passwordHash },
       create: {
-        email: "partner@ratescout.test",
+        email: partnerAddress("ratescout"),
         name: "Jordan Pike",
         role: "PARTNER",
         partnerId: rateScout.id,
@@ -85,10 +99,10 @@ async function main() {
       },
     }),
     prisma.user.upsert({
-      where: { email: "partner@fastcash.test" },
+      where: { email: partnerAddress("fastcash") },
       update: { role: "PARTNER", partnerId: fastCash.id, passwordHash },
       create: {
-        email: "partner@fastcash.test",
+        email: partnerAddress("fastcash"),
         name: "Casey Lund",
         role: "PARTNER",
         partnerId: fastCash.id,
@@ -292,8 +306,8 @@ async function main() {
   console.log("\nDemo logins (password for all: " + DEMO_PASSWORD + ")");
   console.log("  manager@clearpath.test    — Dana Whitfield, compliance manager");
   console.log("  reviewer@clearpath.test   — Marcus Reyes, reviewer");
-  console.log("  partner@ratescout.test    — Jordan Pike, affiliate partner");
-  console.log("  partner@fastcash.test     — Casey Lund, affiliate partner");
+  console.log(`  ${partnerAddress("ratescout")} — Jordan Pike, affiliate partner`);
+  console.log(`  ${partnerAddress("fastcash")} — Casey Lund, affiliate partner`);
 }
 
 main()

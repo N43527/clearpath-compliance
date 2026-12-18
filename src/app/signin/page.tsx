@@ -26,7 +26,9 @@ const ROLES = [
     sees: "The review queue. Triage findings, approve, or send creative back.",
   },
   {
-    email: "partner@fastcash.test",
+    email: process.env.DEMO_PARTNER_INBOX
+      ? process.env.DEMO_PARTNER_INBOX.replace("@", "+fastcash@")
+      : "nivedh+fastcash@gmail.com",
     name: "Casey Lund",
     title: "Affiliate partner",
     sees: "Only their own submissions, plus the pre-check tool and rule library.",
