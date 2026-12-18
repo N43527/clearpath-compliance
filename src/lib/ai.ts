@@ -48,7 +48,7 @@ export function aiBudgetRemaining(): number {
   return Math.max(0, BUDGET - callsUsed);
 }
 
-function buildPrompt(input: CreativeInput): string {
+function buildPrompt(input: CreativeInput, alreadyFound: { code: string; title: string }[] = []): string {
   const judgment = applicableRules(input.productType, input.channel).filter((r) => !r.deterministic);
 
   const rulebook = judgment
@@ -57,7 +57,14 @@ function buildPrompt(input: CreativeInput): string {
 
   return `You are reviewing a marketing creative for ClearPath Financial, a consumer lender, on behalf of its marketing compliance team.
 
-Deterministic checks for objective requirements (missing APR, missing disclosures, prohibited phrases) have ALREADY been run by a separate rules engine. Do not repeat them. Your job is only the judgment calls listed below.
+Deterministic checks for objective requirements (missing APR, missing disclosures, prohibited phrases) have ALREADY been run by a separate rules engine. Your job is only the judgment calls listed below.
+
+${
+    alreadyFound.length
+      ? `The rules engine has ALREADY flagged the following on this exact copy. They will be shown to the reviewer alongside your findings, so restating any of them — in any wording — is duplicate noise:
+${alreadyFound.map((f) => `  - ${f.code}: ${f.title}`).join("\n")}`
+      : "The rules engine found nothing on this copy."
+  }
 
 JUDGMENT RULES IN SCOPE — you may only cite these codes:
 ${rulebook}
@@ -94,7 +101,16 @@ Respond with JSON only, no prose, in exactly this shape:
 Return an empty findings array if the creative leaves an accurate net impression. Do not invent findings to appear thorough — a false positive costs a reviewer more time than it saves.`;
 }
 
-export async function screenWithAi(input: CreativeInput): Promise<AiScreenResult> {
+/**
+ * @param alreadyFound what the deterministic rules caught on this exact copy.
+ *   Telling the model not to repeat objective checks is not enough on its own:
+ *   without the actual list it has no way to know what was caught, and reports
+ *   "add a disclosure block" next to a rule that just said the same thing.
+ */
+export async function screenWithAi(
+  input: CreativeInput,
+  alreadyFound: { code: string; title: string }[] = [],
+): Promise<AiScreenResult> {
   const empty = { riskScore: null, summary: null, findings: [] as EngineFinding[] };
 
   if (!process.env.ANTHROPIC_API_KEY) {
@@ -115,7 +131,7 @@ export async function screenWithAi(input: CreativeInput): Promise<AiScreenResult
     const res = await client.messages.create({
       model: MODEL,
       max_tokens: 2000,
-      messages: [{ role: "user", content: buildPrompt(input) }],
+      messages: [{ role: "user", content: buildPrompt(input, alreadyFound) }],
     });
 
     const text = res.content

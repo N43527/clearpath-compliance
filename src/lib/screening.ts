@@ -79,7 +79,10 @@ export async function screenVersion(versionId: string, actorId?: string | null) 
   };
 
   const deterministic = runDeterministicRules(input);
-  const ai = await screenWithAi(input);
+  const ai = await screenWithAi(
+    input,
+    deterministic.map((f) => ({ code: f.ruleCode, title: f.title })),
+  );
 
   // Map rule codes to ids once; findings reference the published rule so the UI
   // can show the citation and the reviewer can read the underlying guidance.

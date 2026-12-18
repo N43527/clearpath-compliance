@@ -721,7 +721,8 @@ export async function checkDraft(
     citation: string | null;
   };
 
-  const rules: DraftFinding[] = runDeterministicRules(input).map((f) => ({
+  const rawRules = runDeterministicRules(input);
+  const rules: DraftFinding[] = rawRules.map((f) => ({
     severity: f.severity,
     title: f.title,
     detail: f.detail,
@@ -739,7 +740,10 @@ export async function checkDraft(
   const allowance = DRAFT_CHECKS_PER_LINK - used;
   if (allowance > 0) {
     const { screenWithAi } = await import("./ai");
-    const res = await screenWithAi(input);
+    const res = await screenWithAi(
+      input,
+      rawRules.map((f) => ({ code: f.ruleCode, title: f.title })),
+    );
     aiRan = res.available;
     if (res.available) {
       ai = res.findings.map((f) => ({
@@ -829,7 +833,8 @@ export async function checkIntakeDraft(
     channel: draft.channel,
   };
 
-  const rules: DraftFinding[] = runDeterministicRules(input).map((f) => ({
+  const rawRules = runDeterministicRules(input);
+  const rules: DraftFinding[] = rawRules.map((f) => ({
     severity: f.severity,
     title: f.title,
     detail: f.detail,
@@ -843,7 +848,10 @@ export async function checkIntakeDraft(
   let aiRan = false;
   if ((row?.aiCheckCount ?? 0) < 50) {
     const { screenWithAi } = await import("./ai");
-    const res = await screenWithAi(input);
+    const res = await screenWithAi(
+      input,
+      rawRules.map((f) => ({ code: f.ruleCode, title: f.title })),
+    );
     aiRan = res.available;
     if (res.available) {
       ai = res.findings.map((f) => ({
