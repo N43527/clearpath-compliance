@@ -688,8 +688,11 @@ export async function checkDraft(
   const link = await resolveShareLink(token);
   if (!link.ok) return { ok: false, reason: "This link is no longer valid.", checksLeft: 0, aiRan: false, findings: [] };
 
-  const row = await prisma.shareLink.findUnique({ where: { id: link.linkId }, select: { useCount: true } });
-  const used = row?.useCount ?? 0;
+  const row = await prisma.shareLink.findUnique({
+    where: { id: link.linkId },
+    select: { aiCheckCount: true },
+  });
+  const used = row?.aiCheckCount ?? 0;
 
   const submission = await prisma.submission.findUnique({
     where: { id: link.submissionId },
@@ -750,7 +753,7 @@ export async function checkDraft(
       }));
       await prisma.shareLink.update({
         where: { id: link.linkId },
-        data: { useCount: { increment: 1 } },
+        data: { aiCheckCount: { increment: 1 } },
       });
     }
   }

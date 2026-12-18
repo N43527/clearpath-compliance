@@ -133,6 +133,10 @@ model ShareLink {
   revokedAt    DateTime?
   lastUsedAt   DateTime?
   useCount     Int      @default(0)
+  // Counted separately from useCount, which increments on every page view.
+  // Sharing one counter meant simply opening the link enough times silently
+  // disabled the paid judgment screen.
+  aiCheckCount Int      @default(0)
 
   @@index([submissionId])
 }

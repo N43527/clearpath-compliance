@@ -279,7 +279,12 @@ export default async function PartnerView({ params }: { params: Promise<{ token:
           </h2>
           {canStillEdit ? (
             <form action={reviseViaLink.bind(null, token)} className="space-y-3 rounded-lg border border-slate-200 bg-white px-4 py-4">
+              {/* Keyed on the version: once a revision lands, the left-hand
+                  findings are the authoritative answer and a draft panel from
+                  the previous round is stale by definition. Remounting clears
+                  it rather than leaving two sources of truth on screen. */}
               <PartnerEditor
+                key={latest.versionNo}
                 token={token}
                 headline={latest.headline ?? ""}
                 bodyCopy={latest.bodyCopy}
