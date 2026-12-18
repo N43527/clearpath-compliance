@@ -333,8 +333,17 @@ export default async function PartnerView({ params }: { params: Promise<{ token:
         </div>
       </div>
 
-      <p className="mt-6 shrink-0 text-center text-[11px] text-slate-400">
+      {/* Deliberately no link back to the partner's intake page.
+          This token authorises one ad; the intake link authorises submitting
+          as the partner and reading everything they have ever sent. Linking
+          one to the other would turn any forwarded submission link — to
+          outside counsel, to an agency contractor — into partner-level access
+          nobody granted. So the route back is told, not given. */}
+      <p className="mt-6 shrink-0 text-center text-[11px] leading-relaxed text-slate-400">
         This link is private to {submission.partner.name} and to this one ad.
+        <br />
+        To send us a different ad, use the intake link your ClearPath contact gave you — we keep the two
+        separate so forwarding this page never hands over more than this one ad.
       </p>
     </div>
   );

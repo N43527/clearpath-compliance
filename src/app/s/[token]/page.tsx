@@ -138,8 +138,11 @@ export default async function IntakePage({ params }: { params: Promise<{ token: 
         </div>
       ) : null}
 
-      <p className="mt-10 text-center text-[11px] text-slate-400">
-        This link is private to {partner.name}. No account needed.
+      <p className="mt-10 text-center text-[11px] leading-relaxed text-slate-400">
+        This link is private to {partner.name}. No account needed — bookmark it and use it for every ad you
+        send us.
+        <br />
+        Links we email you about a specific ad are different: those cover that one ad only.
       </p>
     </div>
   );
