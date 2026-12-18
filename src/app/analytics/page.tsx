@@ -272,8 +272,20 @@ export default async function Analytics() {
                       {adHoc ? "raised by a reviewer — no rule" : code}
                     </p>
                   </div>
-                  <span className="tnum shrink-0 text-sm font-medium text-slate-900">{r.count}</span>
-                  {!adHoc ? <span className="shrink-0 text-slate-300">›</span> : null}
+                  {/* Both slots are fixed width and always present. The
+                      ad-hoc row has nowhere to link, and without a reserved
+                      slot its count slid right and broke the column. */}
+                  <span className="tnum w-6 shrink-0 text-right text-sm font-semibold text-slate-900">
+                    {r.count}
+                  </span>
+                  <span
+                    aria-hidden
+                    className={`w-3 shrink-0 text-center text-base leading-none ${
+                      adHoc ? "text-transparent" : "text-slate-400"
+                    }`}
+                  >
+                    ›
+                  </span>
                 </>
               );
               return (
