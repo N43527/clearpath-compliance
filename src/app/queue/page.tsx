@@ -65,6 +65,11 @@ export default async function Queue({
               where: { status: { in: ["OPEN", "ACCEPTED"] } },
               include: { rule: { select: { citation: true } } },
             },
+            reviews: {
+              include: { reviewer: { select: { name: true, email: true } } },
+              orderBy: { createdAt: "desc" },
+              take: 1,
+            },
           },
         },
       },
@@ -93,6 +98,7 @@ export default async function Queue({
         : null;
       return {
         s,
+        review: v?.reviews[0] ?? null,
         risk: v?.aiRiskScore ?? null,
         aiSummary: v?.aiSummary ?? null,
         findings,
@@ -374,7 +380,7 @@ export default async function Queue({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {rows.map(({ s, risk, aiSummary, findings, blockers, overdue }) => (
+                {rows.map(({ s, review, risk, aiSummary, findings, blockers, overdue }) => (
                   <tr key={s.id} className="transition hover:bg-slate-50">
                     <td className="whitespace-nowrap py-2 pl-4 pr-2">
                       <Link href={`/submissions/${s.id}`} className="font-mono text-xs text-slate-500 hover:text-slate-900">
@@ -480,10 +486,47 @@ export default async function Queue({
                         </Tooltip>
                       )}
                     </td>
+                    {/* A settled submission carries the reason it was settled.
+                        Reading "why was this rejected" should not cost a page
+                        load when the answer is one sentence. */}
                     <td className="whitespace-nowrap px-2 py-2">
-                      <Link href={toggleUrl(q, "status", s.status)}>
-                        <Badge className={STATUS_CLASS[s.status]}>{STATUS_LABEL[s.status]}</Badge>
-                      </Link>
+                      {review ? (
+                        <Tooltip
+                          side="right"
+                          content={
+                            <>
+                              <p
+                                className={`text-xs font-semibold ${
+                                  review.decision === "APPROVE"
+                                    ? "text-emerald-700"
+                                    : review.decision === "REJECT"
+                                      ? "text-rose-700"
+                                      : "text-amber-700"
+                                }`}
+                              >
+                                {review.decision === "APPROVE"
+                                  ? "Approved"
+                                  : review.decision === "REJECT"
+                                    ? "Rejected"
+                                    : "Changes requested"}
+                              </p>
+                              <p className="mt-0.5 text-[11px] text-slate-400">
+                                {review.reviewer.name ?? review.reviewer.email} ·{" "}
+                                {relativeTime(review.createdAt)}
+                              </p>
+                              <p className="mt-2 border-t border-slate-100 pt-2 text-[11px] leading-relaxed text-slate-600">
+                                {review.notes || "No note was left."}
+                              </p>
+                            </>
+                          }
+                        >
+                          <Badge className={STATUS_CLASS[s.status]}>{STATUS_LABEL[s.status]}</Badge>
+                        </Tooltip>
+                      ) : (
+                        <Link href={toggleUrl(q, "status", s.status)}>
+                          <Badge className={STATUS_CLASS[s.status]}>{STATUS_LABEL[s.status]}</Badge>
+                        </Link>
+                      )}
                     </td>
                     <td className="px-2 py-2">
                       <OwnerSelect submissionId={s.id} value={s.assignedToId} reviewers={reviewerOptions} />
