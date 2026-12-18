@@ -370,6 +370,7 @@ export default async function Queue({
                     </td>
                     <td className="px-2 py-2">
                       <Tooltip
+                        side="right"
                         content={
                           <>
                             <p className="text-xs font-semibold text-slate-900">Risk {risk ?? "—"}/100</p>
@@ -398,6 +399,7 @@ export default async function Queue({
                         <span className="text-xs text-emerald-600">Clean</span>
                       ) : (
                         <Tooltip
+                          side="right"
                           content={
                             <>
                               <p className="text-xs font-semibold text-slate-900">{findings.length} open</p>

@@ -19,21 +19,31 @@ export function Tooltip({
   children,
   content,
   align = "left",
+  side = "top",
 }: {
   children: ReactNode;
   content: ReactNode;
   align?: "left" | "right";
+  /**
+   * "top" floats above the trigger. Fine for a toolbar, wrong inside a table:
+   * the panel then covers the rows above, which are exactly the rows you were
+   * about to hover next. "right" opens beside the trigger instead, leaving the
+   * column it belongs to clear.
+   */
+  side?: "top" | "right";
 }) {
+  const position =
+    side === "right"
+      ? "left-full top-1/2 -translate-y-1/2 pl-2"
+      : `bottom-full pb-2 ${align === "right" ? "right-0" : "left-0"}`;
+
   return (
     <span className="group/tt relative inline-flex">
       <span className="cursor-help border-b border-dotted border-slate-300">{children}</span>
-      {/* The wrapper carries the offset as padding so there is no dead zone
-          between the trigger and the panel. */}
-      <span
-        className={`absolute bottom-full z-50 hidden pb-2 group-hover/tt:block ${
-          align === "right" ? "right-0" : "left-0"
-        }`}
-      >
+      {/* The offset is padding on this wrapper rather than a margin, so the
+          trigger and the panel form one continuous hover region with no dead
+          gap that dismisses the panel as you move toward it. */}
+      <span className={`absolute z-50 hidden group-hover/tt:block ${position}`}>
         <span
           role="tooltip"
           className="block w-72 rounded-lg border border-slate-200 bg-white p-3 text-left shadow-lg"

@@ -59,10 +59,16 @@ export function PartnerFinding({
             <p className="mt-1.5 text-sm leading-relaxed text-slate-700">{finding.detail}</p>
           )}
 
-          <div className="mt-2 flex flex-wrap gap-3">
+          {/* These were a flex row with flex-1 on the reply block. Opening the
+              reply then reflowed and wrapped the whole row, changing the card's
+              height in a way that cascaded into the grid and visibly shoved the
+              column beside it. They stack now: opening one grows the card
+              downwards and nothing beside it moves. */}
+          <div className="mt-2 space-y-1.5">
             <details className="group/d">
-              <summary className="cursor-pointer list-none text-[11px] text-slate-400 hover:text-slate-700">
-                Why <span className="group-open/d:hidden">›</span>
+              <summary className="inline-flex cursor-pointer list-none items-center gap-0.5 rounded px-1 -ml-1 text-[11px] text-slate-400 transition hover:bg-slate-50 hover:text-slate-700">
+                Why this matters
+                <span className="group-open/d:hidden">›</span>
                 <span className="hidden group-open/d:inline">⌄</span>
               </summary>
               <div className="mt-1.5 space-y-1.5">
@@ -81,9 +87,9 @@ export function PartnerFinding({
               </div>
             </details>
 
-            <details className="group/r flex-1">
-              <summary className="cursor-pointer list-none text-[11px] text-slate-400 hover:text-slate-700">
-                {replies ? `${replies} repl${replies === 1 ? "y" : "ies"}` : "Reply"}{" "}
+            <details className="group/r">
+              <summary className="inline-flex cursor-pointer list-none items-center gap-0.5 rounded px-1 -ml-1 text-[11px] text-slate-400 transition hover:bg-slate-50 hover:text-slate-700">
+                {replies ? `${replies} repl${replies === 1 ? "y" : "ies"}` : "Reply about this"}
                 <span className="group-open/r:hidden">›</span>
                 <span className="hidden group-open/r:inline">⌄</span>
               </summary>
