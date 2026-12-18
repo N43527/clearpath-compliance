@@ -3,6 +3,14 @@ import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import { Badge, Card, CardHeader, Metric } from "@/components/ui";
 import { Explainer } from "@/components/Explainer";
+import {
+  ChartFrame,
+  PartnerQualityChart,
+  RoundsChart,
+  SourceSplitChart,
+  ThroughputChart,
+  TimeSplitChart,
+} from "@/components/charts";
 import { SEVERITY_CLASS, relativeTime } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
@@ -25,7 +33,7 @@ export default async function Analytics() {
 
   const [submissions, findings, partners, reviewers, recentAudit] = await Promise.all([
     prisma.submission.findMany({
-      include: { versions: { select: { id: true, versionNo: true } } },
+      include: { versions: { select: { id: true, versionNo: true } }, partner: { select: { name: true } } },
     }),
     prisma.finding.findMany({ include: { rule: true } }),
     prisma.partner.findMany({ include: { _count: { select: { submissions: true } } }, orderBy: { trustScore: "asc" } }),
@@ -83,6 +91,75 @@ export default async function Analytics() {
   const firstPass = decided.filter((s) => s.versions.length === 1 && s.status === "APPROVED").length;
   const firstPassRate = decided.length ? Math.round((firstPass / decided.length) * 100) : null;
 
+  // ---------------------------------------------------------------- charts
+
+  // Intake against output, last 7 days. The question it answers is whether
+  // the team is keeping up: bars that diverge mean the backlog is growing
+  // regardless of how good the individual numbers look.
+  const dayKey = (d: Date) => d.toISOString().slice(0, 10);
+  const today = new Date();
+  const lastDays = Array.from({ length: 7 }, (_, i) => {
+    const d = new Date(today);
+    d.setDate(d.getDate() - (6 - i));
+    return d;
+  });
+  const throughput = lastDays.map((d) => ({
+    label: d.toLocaleDateString(undefined, { weekday: "narrow" }),
+    submitted: submissions.filter((s) => dayKey(s.createdAt) === dayKey(d)).length,
+    decided: submissions.filter((s) => s.decidedAt && dayKey(s.decidedAt) === dayKey(d)).length,
+  }));
+
+  // Waiting versus working. Different problems, different fixes, and a single
+  // cycle-time figure hides which one you have.
+  const avgWait = avg(latencies) ?? 0;
+  const avgWork = Math.max(0, (avg(cycles) ?? 0) - avgWait);
+
+  // Rework. First-pass approvals are the cheap ones; anything past three
+  // versions means the feedback loop is not landing.
+  const rounds = [
+    {
+      label: "First pass",
+      count: decided.filter((s) => s.versions.length === 1).length,
+      hint: "Approved or rejected without a revision",
+    },
+    {
+      label: "One revision",
+      count: decided.filter((s) => s.versions.length === 2).length,
+      hint: "One round trip with the partner",
+    },
+    {
+      label: "Two or more",
+      count: decided.filter((s) => s.versions.length >= 3).length,
+      hint: "Repeated round trips — worth asking why",
+    },
+  ];
+
+  // Findings per submission by partner. One bad affiliate costs more reviewer
+  // time than a dozen clean ones, and that is a relationship problem rather
+  // than a queue problem.
+  const versionOwner = new Map<string, string>();
+  for (const s of submissions) for (const v of s.versions) versionOwner.set(v.id, s.partner.name);
+  const perPartner = new Map<string, { findings: number; subs: number }>();
+  for (const s of submissions) {
+    const e = perPartner.get(s.partner.name) ?? { findings: 0, subs: 0 };
+    e.subs += 1;
+    perPartner.set(s.partner.name, e);
+  }
+  for (const f of findings) {
+    const name = versionOwner.get(f.versionId);
+    if (!name) continue;
+    const e = perPartner.get(name);
+    if (e) e.findings += 1;
+  }
+  const partnerQuality = [...perPartner.entries()]
+    .map(([name, e]) => ({
+      name,
+      submissions: e.subs,
+      perSubmission: e.subs ? e.findings / e.subs : 0,
+      trust: partners.find((p) => p.name === name)?.trustScore ?? 0,
+    }))
+    .sort((a, b) => b.perSubmission - a.perSubmission);
+
   return (
     <div className="space-y-6">
       <div>
@@ -116,6 +193,47 @@ export default async function Analytics() {
       </div>
 
       <div className="grid gap-5 lg:grid-cols-2">
+        <ChartFrame
+          title="Intake vs output"
+          insight="If the blue bars outrun the green ones the backlog is growing, whatever the averages say. This is the hiring question."
+        >
+          <ThroughputChart days={throughput} />
+        </ChartFrame>
+
+        <ChartFrame
+          title="Where the time goes"
+          insight="Waiting for a human is a routing and staffing problem. Time under review is a tooling problem. One cycle-time number hides which you have."
+        >
+          <TimeSplitChart waitingH={avgWait} workingH={avgWork} />
+        </ChartFrame>
+
+        <ChartFrame
+          title="Rounds to a decision"
+          insight="Every revision is a round trip that did not have to happen. Moving work into the first bar is what the pre-screen and the partner tools are for."
+        >
+          <RoundsChart buckets={rounds} />
+        </ChartFrame>
+
+        <ChartFrame
+          title="Findings per ad, by partner"
+          insight="One partner shipping bad copy costs more reviewer time than a dozen clean ones. That is a conversation to have, not a queue to work harder."
+        >
+          <PartnerQualityChart partners={partnerQuality} />
+        </ChartFrame>
+      </div>
+
+      <div className="grid gap-5 lg:grid-cols-2">
+        <ChartFrame
+          title="Where findings come from"
+          insight="Reviewer-raised findings are the screens' blind spots. If that share grows, the rule library needs work."
+        >
+          <SourceSplitChart
+            rule={findings.filter((f) => f.source === "RULE").length}
+            ai={findings.filter((f) => f.source === "AI").length}
+            reviewer={findings.filter((f) => f.source === "REVIEWER").length}
+          />
+        </ChartFrame>
+
         <Card>
           <CardHeader
             title="Pre-screen effectiveness"

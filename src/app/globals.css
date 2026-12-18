@@ -16,3 +16,26 @@ body {
 .tnum {
   font-variant-numeric: tabular-nums;
 }
+
+/* Tailwind v4 sets border-color to currentColor by default, so any border that
+   does not name a colour paints in the text colour. Pin a light default so a
+   stray border can never render as a near-black slab across a row. */
+*,
+::before,
+::after {
+  border-color: var(--color-slate-200, #e2e8f0);
+}
+
+/* Chrome draws a dark outline on whatever holds focus after a client-side
+   navigation, which flashed as a heavy line across a table row when a sort
+   link was clicked. Keyboard focus still gets a visible ring; mouse focus
+   does not need one. */
+:focus:not(:focus-visible) {
+  outline: none;
+}
+
+:focus-visible {
+  outline: 2px solid #0f172a;
+  outline-offset: 2px;
+  border-radius: 2px;
+}

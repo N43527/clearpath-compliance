@@ -398,9 +398,9 @@ export default async function Queue({
                   </Th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody>
                 {rows.map(({ s, review, risk, aiSummary, findings, blockers, overdue }) => (
-                  <tr key={s.id} className="transition hover:bg-slate-50">
+                  <tr key={s.id} className="border-t border-slate-100 transition hover:bg-slate-50">
                     <td className="whitespace-nowrap py-2.5 pl-4 pr-2 align-top">
                       <Link href={`/submissions/${s.id}`} className="font-mono text-xs text-slate-500 hover:text-slate-900">
                         {s.reference}
