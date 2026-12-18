@@ -5,6 +5,7 @@ import { commentViaLink, reviseViaLink } from "@/lib/actions";
 import { CHANNEL_LABEL, PRODUCT_LABEL, relativeTime } from "@/lib/format";
 import { PartnerEditor } from "@/components/PartnerEditor";
 import { PartnerFinding } from "@/components/PartnerFinding";
+import { SubmitButton } from "@/components/SubmitButton";
 import { SEVERITY_ORDER } from "@/lib/rules";
 
 export const dynamic = "force-dynamic";
@@ -86,7 +87,16 @@ export default async function PartnerView({ params }: { params: Promise<{ token:
   const blocking = findings.filter((f) => ["BLOCKER", "HIGH"].includes(f.severity));
   const review = latest.reviews[0];
   const approved = submission.status === "APPROVED";
-  const awaitingThem = ["CHANGES_REQUESTED", "REJECTED"].includes(submission.status);
+  const sentBack = ["CHANGES_REQUESTED", "REJECTED"].includes(submission.status);
+
+  // A revision that still trips the screens is already known to need work.
+  // Making the partner wait for a human to relay what the machine found is a
+  // round trip this product exists to remove, so the page stays editable and
+  // says plainly that these are automated checks, not a reviewer's verdict.
+  const justRevised = latest.versionNo > 1 && !sentBack && !approved;
+  const stillOutstanding = justRevised && blocking.length > 0;
+  const awaitingThem = sentBack || stillOutstanding;
+  const awaitingUs = !approved && !awaitingThem;
 
   // Desktop is a two-pane app shell rather than one long scrolling page.
   // Sticky was the obvious first choice and it is subtly wrong here: a sticky
@@ -112,29 +122,37 @@ export default async function PartnerView({ params }: { params: Promise<{ token:
             ? "border-emerald-200 bg-emerald-50"
             : awaitingThem
               ? "border-amber-200 bg-amber-50"
-              : "border-slate-200 bg-white"
+              : justRevised
+                ? "border-sky-200 bg-sky-50"
+                : "border-slate-200 bg-white"
         }`}
       >
         <h1 className="text-base font-semibold text-slate-900">
           {approved
             ? "Approved — you're clear to run this ad"
-            : awaitingThem
-              ? blocking.length
-                ? `${blocking.length} ${blocking.length === 1 ? "thing needs" : "things need"} changing before this ad can run`
-                : "A few changes before this ad can run"
-              : "We're reviewing this now"}
+            : stillOutstanding
+              ? `Changes received — ${blocking.length} ${blocking.length === 1 ? "thing is" : "things are"} still outstanding`
+              : sentBack
+                ? blocking.length
+                  ? `${blocking.length} ${blocking.length === 1 ? "thing needs" : "things need"} changing before this ad can run`
+                  : "A few changes before this ad can run"
+                : justRevised
+                  ? "Changes received — nothing flagged"
+                  : "We're reviewing this now"}
         </h1>
         <p className="mt-1 text-sm text-slate-600">
           {approved
             ? "Nothing more to do."
-            : awaitingThem
-              ? // Precise about what is and is not immediate. The earlier wording
-                // claimed nothing was sent until the button, which is only true
-                // of the ad itself — replies post straight away, and telling a
-                // partner otherwise is the kind of small lie that costs trust
-                // the first time they notice it.
-                "Work down the list on the left and edit the ad on the right. Your edits are only sent when you press Send back for review; replies post straight away."
-              : "Nothing needed from you yet — we'll be in touch if anything has to change."}
+            : stillOutstanding
+              ? "We re-checked the moment you sent it. These are automated checks rather than a reviewer's verdict, so you can fix them now instead of waiting for us to come back to you."
+              : sentBack
+                ? // Precise about what is and is not immediate: the ad waits for
+                  // the button, replies do not. Overclaiming here costs trust the
+                  // first time a partner notices their reply went out early.
+                  "Work down the list on the left and edit the ad on the right. Your edits are only sent when you press Send back for review; replies post straight away."
+                : justRevised
+                  ? "The automated checks found nothing this time. A reviewer will confirm and we'll email you."
+                  : "Nothing needed from you yet — we'll be in touch if anything has to change."}
         </p>
         <p className="mt-2 text-xs text-slate-400">
           {submission.title} · {PRODUCT_LABEL[submission.productType]} · {CHANNEL_LABEL[submission.channel]} ·
@@ -237,7 +255,7 @@ export default async function PartnerView({ params }: { params: Promise<{ token:
         <div className="lg:min-h-0 lg:overflow-y-auto lg:pr-1 lg:[scrollbar-gutter:stable]">
           <div>
           <h2 className="mb-2 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
-            {awaitingThem ? "Your ad — edit it here" : "Your ad"}
+            {awaitingThem ? "Your ad — edit it here" : awaitingUs ? "Your ad — with us for review" : "Your ad"}
           </h2>
           {awaitingThem ? (
             <form action={reviseViaLink.bind(null, token)} className="space-y-3 rounded-lg border border-slate-200 bg-white px-4 py-4">
@@ -246,12 +264,9 @@ export default async function PartnerView({ params }: { params: Promise<{ token:
                 bodyCopy={latest.bodyCopy}
                 disclosure={latest.disclosure ?? ""}
               />
-              <button
-                type="submit"
-                className="w-full rounded-md bg-slate-900 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-slate-800"
-              >
+              <SubmitButton pendingLabel="Sending…" className="w-full">
                 Send back for review
-              </button>
+              </SubmitButton>
               <p className="text-center text-[11px] leading-snug text-slate-400">
                 The same checks run again as soon as you send, so this page will show straight away whether
                 anything on the list is still outstanding.

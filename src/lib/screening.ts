@@ -273,6 +273,17 @@ export async function createRevision(
     where: { submissionId },
     orderBy: { versionNo: "desc" },
   });
+
+  // A double-clicked submit must not become two versions. If the content is
+  // byte-identical to the version we already hold, this is the same intent
+  // arriving twice, not a new revision.
+  const unchanged =
+    last &&
+    (last.headline ?? "") === (data.headline ?? "") &&
+    last.bodyCopy === data.bodyCopy &&
+    (last.disclosure ?? "") === (data.disclosure ?? "");
+  if (unchanged) return last;
+
   const versionNo = (last?.versionNo ?? 0) + 1;
 
   const version = await prisma.submissionVersion.create({
