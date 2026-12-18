@@ -41,10 +41,14 @@ export default async function Analytics() {
   ]);
 
   const decided = submissions.filter((s) => s.decidedAt);
+  // Durations are clamped at zero. A negative latency means a timestamp is
+  // wrong, not that a reviewer answered before the submission arrived, and
+  // averaging the negative silently flatters every other number in the row.
+  const nonNegative = (ms: number) => Math.max(0, ms) / 3_600_000;
   const latencies = submissions
     .filter((s) => s.firstTouchAt)
-    .map((s) => (s.firstTouchAt!.getTime() - s.createdAt.getTime()) / 3_600_000);
-  const cycles = decided.map((s) => (s.decidedAt!.getTime() - s.createdAt.getTime()) / 3_600_000);
+    .map((s) => nonNegative(s.firstTouchAt!.getTime() - s.createdAt.getTime()));
+  const cycles = decided.map((s) => nonNegative(s.decidedAt!.getTime() - s.createdAt.getTime()));
 
   const avg = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
   const fmtH = (h: number | null) => (h === null ? "—" : h < 1 ? `${Math.round(h * 60)}m` : `${h.toFixed(1)}h`);
