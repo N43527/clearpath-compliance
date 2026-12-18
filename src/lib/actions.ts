@@ -1025,3 +1025,39 @@ export async function submitViaIntake(token: string, formData: FormData) {
   revalidatePath("/queue");
   redirect(`/p/${share.token}`);
 }
+
+/**
+ * Open one of this partner's own submissions from their intake page.
+ *
+ * The intake token already proves which partner is asking, so requiring a
+ * pre-existing share link to view their own work was an accident of how the
+ * data happened to be created: ads submitted through intake had one, ads
+ * seeded or created by staff did not, and the list silently rendered half its
+ * rows unclickable with nothing to explain why.
+ *
+ * Ownership is re-checked here rather than trusted from the page, and an
+ * existing live link is reused so a partner clicking around does not quietly
+ * invalidate the link they were emailed.
+ */
+export async function openOwnSubmission(intakeToken: string, submissionId: string) {
+  const { resolveIntakeLink } = await import("./intakeLinks");
+  const link = await resolveIntakeLink(intakeToken);
+  if (!link.ok) throw new Error("This link is no longer valid.");
+
+  const submission = await prisma.submission.findFirst({
+    where: { id: submissionId, partnerId: link.partnerId },
+    select: { id: true, submittedById: true },
+  });
+  if (!submission) throw new Error("Not found.");
+
+  const live = await prisma.shareLink.findFirst({
+    where: { submissionId, revokedAt: null, expiresAt: { gt: new Date() } },
+    orderBy: { createdAt: "desc" },
+    select: { token: true },
+  });
+  if (live) redirect(`/p/${live.token}`);
+
+  const { createShareLink } = await import("./shareLinks");
+  const fresh = await createShareLink(submissionId, submission.submittedById);
+  redirect(`/p/${fresh.token}`);
+}

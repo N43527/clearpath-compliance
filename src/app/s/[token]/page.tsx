@@ -1,8 +1,8 @@
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { resolveIntakeLink } from "@/lib/intakeLinks";
 import { IntakeForm } from "@/components/IntakeForm";
+import { openOwnSubmission } from "@/lib/actions";
 import { CHANNEL_LABEL, PRODUCT_LABEL, STATUS_CLASS, STATUS_LABEL, relativeTime } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
@@ -44,7 +44,6 @@ export default async function IntakePage({ params }: { params: Promise<{ token: 
         orderBy: { createdAt: "desc" },
         take: 8,
         include: {
-          shareLinks: { where: { revokedAt: null }, orderBy: { createdAt: "desc" }, take: 1 },
           versions: {
             orderBy: { versionNo: "desc" },
             take: 1,
@@ -96,9 +95,8 @@ export default async function IntakePage({ params }: { params: Promise<{ token: 
           <ul className="divide-y divide-slate-100 rounded-lg border border-slate-200 bg-white">
             {partner.submissions.map((s) => {
               const open = s.versions[0]?.findings.length ?? 0;
-              const share = s.shareLinks[0]?.token;
               const row = (
-                <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 px-4 py-3">
+                <span className="flex w-full flex-wrap items-baseline gap-x-3 gap-y-1 px-4 py-3 text-left">
                   <span className="font-mono text-[11px] text-slate-400">{s.reference}</span>
                   <span className="min-w-0 flex-1 truncate text-sm text-slate-800">{s.title}</span>
                   <span className="text-[11px] text-slate-400">
@@ -117,17 +115,18 @@ export default async function IntakePage({ params }: { params: Promise<{ token: 
                   <span className="w-16 shrink-0 text-right text-[11px] text-slate-400">
                     {relativeTime(s.createdAt)}
                   </span>
-                </div>
+                </span>
               );
               return (
                 <li key={s.id}>
-                  {share ? (
-                    <Link href={`/p/${share}`} className="block transition hover:bg-slate-50">
+                  {/* Every row opens. A link is minted on demand if one does
+                      not already exist, because the intake token is already
+                      proof that this partner owns the ad. */}
+                  <form action={openOwnSubmission.bind(null, token, s.id)}>
+                    <button type="submit" className="block w-full transition hover:bg-slate-50">
                       {row}
-                    </Link>
-                  ) : (
-                    row
-                  )}
+                    </button>
+                  </form>
                 </li>
               );
             })}
