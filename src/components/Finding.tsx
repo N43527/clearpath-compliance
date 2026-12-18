@@ -1,4 +1,4 @@
-import { Button } from "@/components/ui";
+import { FormButton } from "@/components/FormButton";
 import { SEVERITY_CLASS, SOURCE_LABEL } from "@/lib/format";
 import { setFindingStatus } from "@/lib/actions";
 import { FindingEditor } from "@/components/FindingEditor";
@@ -57,8 +57,20 @@ export function FindingRow({
         <span className={`min-w-0 flex-1 truncate text-sm ${dim ? "text-slate-500" : "text-slate-800"}`}>
           {f.title}
         </span>
-        {f.status !== "OPEN" ? (
+        {/* "Accepted" was the enum name leaking into the interface: it reads as
+            "the ad was accepted", which is close to the opposite of what it
+            means — that the reviewer agrees the finding is real. And on a
+            finding the reviewer wrote themselves it says nothing at all, so
+            it is hidden there. */}
+        {f.status !== "OPEN" && !(f.status === "ACCEPTED" && f.source === "REVIEWER") ? (
           <span
+            title={
+              f.status === "DISMISSED"
+                ? "A reviewer judged this a false positive. The partner does not see it."
+                : f.status === "RESOLVED"
+                  ? "Addressed in a later version."
+                  : "A reviewer agrees this is a real issue. The partner sees it."
+            }
             className={`shrink-0 rounded px-1.5 py-px text-[10px] font-semibold uppercase tracking-wide ring-1 ring-inset ${
               f.status === "DISMISSED"
                 ? "bg-slate-200 text-slate-600 ring-slate-300"
@@ -67,7 +79,7 @@ export function FindingRow({
                   : "bg-sky-50 text-sky-700 ring-sky-200"
             }`}
           >
-            {f.status.toLowerCase()}
+            {f.status === "ACCEPTED" ? "confirmed" : f.status === "RESOLVED" ? "fixed" : "dismissed"}
           </span>
         ) : null}
         {f.comments?.length ? (
@@ -129,12 +141,9 @@ export function FindingRow({
               placeholder="Reply to the partner about this item…"
               className="min-w-0 flex-1 rounded border border-slate-200 px-2 py-1 text-xs outline-none focus:border-slate-900"
             />
-            <button
-              type="submit"
-              className="shrink-0 rounded border border-slate-200 px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50"
-            >
+            <FormButton variant="secondary" pendingLabel="…" className="shrink-0 !px-2 !py-1 !text-[11px]">
               Send
-            </button>
+            </FormButton>
           </form>
         ) : null}
 
@@ -142,24 +151,24 @@ export function FindingRow({
           <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
             {f.status !== "ACCEPTED" ? (
               <form action={setFindingStatus.bind(null, f.id, "ACCEPTED", undefined)}>
-                <Button type="submit" variant="secondary" className="!px-2 !py-0.5 !text-[11px]">
-                  Accept
-                </Button>
+                <FormButton variant="secondary" pendingLabel="…" className="!px-2 !py-0.5 !text-[11px]">
+                  Confirm
+                </FormButton>
               </form>
             ) : null}
             {f.status !== "DISMISSED" ? (
               <form
                 action={setFindingStatus.bind(null, f.id, "DISMISSED", "Reviewer judged this a false positive")}
               >
-                <Button type="submit" variant="ghost" className="!px-2 !py-0.5 !text-[11px]">
+                <FormButton variant="ghost" pendingLabel="…" className="!px-2 !py-0.5 !text-[11px]">
                   False positive
-                </Button>
+                </FormButton>
               </form>
             ) : (
               <form action={setFindingStatus.bind(null, f.id, "OPEN", undefined)}>
-                <Button type="submit" variant="secondary" className="!px-2 !py-0.5 !text-[11px]">
+                <FormButton variant="secondary" pendingLabel="…" className="!px-2 !py-0.5 !text-[11px]">
                   Reopen
-                </Button>
+                </FormButton>
               </form>
             )}
             <FindingEditor finding={f} />

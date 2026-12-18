@@ -3,6 +3,7 @@ import { notFound, redirect } from "next/navigation";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import { Badge, Button, Field, inputClass } from "@/components/ui";
+import { FormButton } from "@/components/FormButton";
 import { Tooltip } from "@/components/Tooltip";
 import { DiffBadge, FieldDiff } from "@/components/Diff";
 import { FindingRow } from "@/components/Finding";
@@ -126,7 +127,7 @@ export default async function SubmissionDetail({
                   }
                 >
                   <form action={claimSubmission.bind(null, submission.id)}>
-                    <Button type="submit" variant="secondary" className="!py-1 !text-xs">Assign to me</Button>
+                    <FormButton variant="secondary" pendingLabel="…" className="!py-1 !text-xs">Assign to me</FormButton>
                   </form>
                 </Tooltip>
               ) : null}
@@ -140,7 +141,7 @@ export default async function SubmissionDetail({
                 }
               >
                 <form action={rescreen.bind(null, submission.id)}>
-                  <Button type="submit" variant="secondary" className="!py-1 !text-xs">Re-run screen</Button>
+                  <FormButton variant="secondary" pendingLabel="Screening…" className="!py-1 !text-xs">Re-run screen</FormButton>
                 </form>
               </Tooltip>
             </div>
@@ -365,21 +366,21 @@ export default async function SubmissionDetail({
               placeholder="Notes to the partner — what needs to change, and why."
             />
             <div className="flex flex-wrap gap-2">
-              <Button
-                type="submit"
+              <FormButton
                 name="decision"
                 value="APPROVE"
+                variant="success"
+                pendingLabel="Approving…"
                 disabled={openBlockers.length > 0}
-                className="!bg-emerald-600 hover:!bg-emerald-500"
               >
                 Approve
-              </Button>
-              <Button type="submit" name="decision" value="REQUEST_CHANGES" variant="secondary">
+              </FormButton>
+              <FormButton name="decision" value="REQUEST_CHANGES" variant="secondary" pendingLabel="Sending…">
                 Request changes
-              </Button>
-              <Button type="submit" name="decision" value="REJECT" variant="danger">
+              </FormButton>
+              <FormButton name="decision" value="REJECT" variant="danger" pendingLabel="Rejecting…">
                 Reject
-              </Button>
+              </FormButton>
             </div>
           </form>
 
@@ -405,7 +406,7 @@ export default async function SubmissionDetail({
                 <textarea name="suggestion" rows={2} className={inputClass} />
               </Field>
               <div className="sm:col-span-2">
-                <Button type="submit" variant="secondary">Add finding</Button>
+                <FormButton variant="secondary" pendingLabel="Adding…">Add finding</FormButton>
               </div>
             </form>
           </details>
@@ -479,7 +480,7 @@ export default async function SubmissionDetail({
             ) : (
               <span />
             )}
-            <Button type="submit" variant="secondary" className="!py-1 !text-xs">Comment</Button>
+            <FormButton variant="secondary" pendingLabel="Posting…" className="!py-1 !text-xs">Comment</FormButton>
           </div>
         </form>
       </Section>

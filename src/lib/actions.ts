@@ -175,6 +175,17 @@ export async function decide(submissionId: string, formData: FormData) {
     );
   }
 
+  // One decision per reviewer per version. A second press would create a
+  // second review row and a second email to the partner.
+  const existingDecision = await prisma.review.findFirst({
+    where: { versionId: version.id, reviewerId: user.id, decision },
+    select: { id: true },
+  });
+  if (existingDecision) {
+    revalidatePath(`/submissions/${submissionId}`);
+    return;
+  }
+
   await prisma.review.create({
     data: { versionId: version.id, reviewerId: user.id, decision, notes },
   });
@@ -234,6 +245,25 @@ export async function addFinding(submissionId: string, formData: FormData) {
   const title = String(formData.get("title") ?? "").trim();
   if (!title) throw new Error("A finding needs a title.");
 
+  // Burst protection. A reviewer who gets no feedback from the button presses
+  // it again, and two identical findings on one ad is worse than none: the
+  // partner reads it as the tool being confused, and the second one has to be
+  // dismissed by hand. Matching on title rather than a time window because
+  // the same title twice on one version is never intentional.
+  const duplicate = await prisma.finding.findFirst({
+    where: {
+      versionId: version.id,
+      source: "REVIEWER",
+      title,
+      status: { not: "DISMISSED" },
+    },
+    select: { id: true },
+  });
+  if (duplicate) {
+    revalidatePath(`/submissions/${submissionId}`);
+    return;
+  }
+
   await prisma.finding.create({
     data: {
       versionId: version.id,
@@ -257,6 +287,22 @@ export async function addComment(submissionId: string, formData: FormData) {
   // Only staff may post internal notes; a partner's "internal" flag is ignored.
   const internal = user.role !== "PARTNER" && formData.get("internal") === "on";
   const findingId = String(formData.get("findingId") ?? "") || null;
+
+  // Same burst protection: identical text from the same author within a
+  // minute is a double click, not two comments.
+  const echo = await prisma.comment.findFirst({
+    where: {
+      submissionId,
+      authorId: user.id,
+      body,
+      createdAt: { gt: new Date(Date.now() - 60_000) },
+    },
+    select: { id: true },
+  });
+  if (echo) {
+    revalidatePath(`/submissions/${submissionId}`);
+    return;
+  }
 
   await prisma.comment.create({
     data: { submissionId, authorId: user.id, body, internal, findingId },
@@ -509,6 +555,19 @@ export async function commentViaLink(token: string, formData: FormData) {
       select: { id: true },
     });
     if (!owns) throw new Error("Unknown finding.");
+  }
+
+  const echo = await prisma.comment.findFirst({
+    where: {
+      submissionId: link.submissionId,
+      body,
+      createdAt: { gt: new Date(Date.now() - 60_000) },
+    },
+    select: { id: true },
+  });
+  if (echo) {
+    revalidatePath(`/p/${token}`);
+    return;
   }
 
   await prisma.comment.create({
