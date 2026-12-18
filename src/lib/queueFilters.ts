@@ -37,13 +37,30 @@ export const STAGES = {
     hint: "Approved, rejected or withdrawn",
     statuses: ["APPROVED", "REJECTED", "WITHDRAWN"] as const,
   },
+  // Not a stage so much as an escape hatch. Any link that cannot know which
+  // stage its target is in — "see this partner's ads", a pasted reference —
+  // has to land somewhere that is never empty for the wrong reason.
+  all: {
+    label: "All",
+    hint: "Every submission, whatever state it is in",
+    statuses: [
+      "DRAFT",
+      "SUBMITTED",
+      "SCREENING",
+      "IN_REVIEW",
+      "CHANGES_REQUESTED",
+      "APPROVED",
+      "REJECTED",
+      "WITHDRAWN",
+    ] as const,
+  },
 } as const;
 
 export type Stage = keyof typeof STAGES;
-export const STAGE_ORDER: Stage[] = ["backlog", "active", "done"];
+export const STAGE_ORDER: Stage[] = ["backlog", "active", "done", "all"];
 
 export function isStage(v: string | undefined): v is Stage {
-  return v === "backlog" || v === "active" || v === "done";
+  return v === "backlog" || v === "active" || v === "done" || v === "all";
 }
 
 export type QueueQuery = {

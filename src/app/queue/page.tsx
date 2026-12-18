@@ -38,7 +38,7 @@ export const dynamic = "force-dynamic";
 // date" while it actually sorted by decision time.
 const sortLabels = (stage: Stage) =>
   ({
-    due: stage === "done" ? "Decided" : "Due date",
+    due: stage === "done" ? "Decided" : stage === "all" ? "Due / decided" : "Due date",
     risk: "Risk",
     findings: "Findings",
     created: "Submitted",
@@ -148,7 +148,7 @@ export default async function Queue({
       default: {
         // In Done the column is "Decided", so sort by that.
         const pick = (x: (typeof rows)[number]) =>
-          q.stage === "done" ? (x.s.decidedAt ?? x.s.dueAt) : x.s.dueAt;
+          q.stage === "done" || q.stage === "all" ? (x.s.decidedAt ?? x.s.dueAt) : x.s.dueAt;
         const av = pick(a)?.getTime() ?? Number.POSITIVE_INFINITY;
         const bv = pick(b)?.getTime() ?? Number.POSITIVE_INFINITY;
         if (!Number.isFinite(av) && !Number.isFinite(bv)) return a.s.reference.localeCompare(b.s.reference);
@@ -394,7 +394,8 @@ export default async function Queue({
                   <Th>Status</Th>
                   <Th>Owner</Th>
                   <Th href={sortHref("due")} className="pr-4">
-                    {q.stage === "done" ? "Decided" : "Due"} {caret("due")}
+                    {q.stage === "done" ? "Decided" : q.stage === "all" ? "Due / decided" : "Due"}{" "}
+                    {caret("due")}
                   </Th>
                 </tr>
               </thead>

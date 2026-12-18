@@ -100,7 +100,7 @@ export default async function Partners() {
                       </span>
                     ) : null}
                     <Link
-                      href={`/queue?partner=${p.id}`}
+                      href={`/queue?stage=all&partner=${p.id}`}
                       className="text-[11px] text-slate-400 underline underline-offset-2 hover:text-slate-800"
                     >
                       see their ads
