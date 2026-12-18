@@ -88,9 +88,17 @@ export default async function PartnerView({ params }: { params: Promise<{ token:
   const approved = submission.status === "APPROVED";
   const awaitingThem = ["CHANGES_REQUESTED", "REJECTED"].includes(submission.status);
 
+  // Desktop is a two-pane app shell rather than one long scrolling page.
+  // Sticky was the obvious first choice and it is subtly wrong here: a sticky
+  // element travels only within its containing block, so at the bottom of the
+  // page it runs out of room and gets pushed up — and then expanding anything
+  // on the left makes the block taller and the editor visibly jumps back down.
+  // Giving each pane its own scroll removes the coupling entirely: the
+  // checklist can grow by any amount and the editor does not move. Below lg it
+  // collapses back to a normal page.
   return (
-    <div className="mx-auto max-w-6xl px-5 py-8">
-      <div className="mb-6 flex items-center gap-2 text-xs text-slate-400">
+    <div className="mx-auto flex max-w-6xl flex-col px-5 py-8 lg:h-screen lg:overflow-hidden">
+      <div className="mb-6 flex shrink-0 items-center gap-2 text-xs text-slate-400">
         <span className="flex h-5 w-5 items-center justify-center rounded bg-slate-900 text-[9px] font-bold text-white">
           CP
         </span>
@@ -99,7 +107,7 @@ export default async function PartnerView({ params }: { params: Promise<{ token:
 
       {/* ── Status banner ── */}
       <div
-        className={`rounded-xl border px-5 py-4 ${
+        className={`shrink-0 rounded-xl border px-5 py-4 ${
           approved
             ? "border-emerald-200 bg-emerald-50"
             : awaitingThem
@@ -131,7 +139,7 @@ export default async function PartnerView({ params }: { params: Promise<{ token:
       </div>
 
       {review?.notes ? (
-        <div className="mt-4 rounded-lg border border-slate-200 bg-white px-4 py-3">
+        <div className="mt-4 shrink-0 rounded-lg border border-slate-200 bg-white px-4 py-3">
           <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
             Note from {review.reviewer.name ?? "the compliance team"}
           </p>
@@ -145,9 +153,9 @@ export default async function PartnerView({ params }: { params: Promise<{ token:
           its own content height — which gives sticky zero travel, so the column
           silently scrolls away instead of pinning. The columns stretch to the
           row height and the sticky element lives one level in. */}
-      <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,480px)]">
+      <div className="mt-6 grid gap-6 lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(0,1fr)_minmax(0,480px)]">
         {/* Left: what to change */}
-        <div>
+        <div className="lg:min-h-0 lg:overflow-y-auto lg:pr-2">
           <h2 className="mb-2 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
             What to change {findings.length ? `· ${findings.length}` : ""}
           </h2>
@@ -168,8 +176,8 @@ export default async function PartnerView({ params }: { params: Promise<{ token:
         {/* Right: the ad, sticky so the checklist scrolls past it */}
         {/* Outer div is the grid item and stretches; the inner one does the
             sticking. */}
-        <div>
-          <div className="lg:sticky lg:top-6">
+        <div className="lg:min-h-0 lg:overflow-y-auto lg:pr-1">
+          <div>
           <h2 className="mb-2 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
             {awaitingThem ? "Your ad — edit it here" : "Your ad"}
           </h2>
@@ -251,7 +259,7 @@ export default async function PartnerView({ params }: { params: Promise<{ token:
         </div>
       </div>
 
-      <p className="mt-10 text-center text-[11px] text-slate-400">
+      <p className="mt-6 shrink-0 text-center text-[11px] text-slate-400">
         This link is private to {submission.partner.name} and to this one ad.
       </p>
     </div>
