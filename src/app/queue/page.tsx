@@ -387,7 +387,7 @@ export default async function Queue({
               <tbody className="divide-y divide-slate-100">
                 {rows.map(({ s, review, risk, aiSummary, findings, blockers, overdue }) => (
                   <tr key={s.id} className="transition hover:bg-slate-50">
-                    <td className="whitespace-nowrap py-2 pl-4 pr-2">
+                    <td className="whitespace-nowrap py-2.5 pl-4 pr-2 align-top">
                       <Link href={`/submissions/${s.id}`} className="font-mono text-xs text-slate-500 hover:text-slate-900">
                         {s.reference}
                       </Link>
@@ -425,7 +425,7 @@ export default async function Queue({
                         </span>
                       ) : null}
                     </td>
-                    <td className="max-w-[130px] px-2 py-2 align-top">
+                    <td className="max-w-[130px] px-2 py-2.5 align-top">
                       <Link
                         href={toggleUrl(q, "partner", s.partnerId)}
                         className="block truncate text-xs text-slate-500 hover:text-slate-900 hover:underline"
@@ -433,7 +433,7 @@ export default async function Queue({
                         {s.partner.name}
                       </Link>
                     </td>
-                    <td className="px-2 py-2 align-top">
+                    <td className="px-2 py-2.5 align-top">
                       <Tooltip
                         side="right"
                         content={
@@ -459,7 +459,7 @@ export default async function Queue({
                         <RiskBar score={risk} />
                       </Tooltip>
                     </td>
-                    <td className="whitespace-nowrap px-2 py-2 align-top">
+                    <td className="whitespace-nowrap px-2 py-2.5 align-top">
                       {findings.length === 0 ? (
                         <span className="text-xs text-emerald-600">Clean</span>
                       ) : (
@@ -515,18 +515,18 @@ export default async function Queue({
                         </Tooltip>
                       )}
                     </td>
-                    <td className="whitespace-nowrap px-2 py-2 align-top">
+                    <td className="whitespace-nowrap px-2 py-2.5 align-top">
                       <Link href={toggleUrl(q, "status", s.status)}>
                         <Badge className={STATUS_CLASS[s.status]}>{STATUS_LABEL[s.status]}</Badge>
                       </Link>
                     </td>
-                    <td className="px-2 py-2 align-top">
+                    <td className="px-2 py-2.5 align-top">
                       <OwnerSelect submissionId={s.id} value={s.assignedToId} reviewers={reviewerOptions} />
                     </td>
                     {/* A settled submission has no SLA left to run. Showing
                         "in 2d" against something approved yesterday is just
                         wrong; show when it was actually decided. */}
-                    <td className="whitespace-nowrap py-2 pl-2 pr-4 text-xs">
+                    <td className="whitespace-nowrap py-2.5 pl-2 pr-4 text-xs align-top">
                       {s.decidedAt ? (
                         <span className="text-slate-500">{relativeTime(s.decidedAt)}</span>
                       ) : (
