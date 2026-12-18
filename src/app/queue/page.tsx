@@ -393,15 +393,37 @@ export default async function Queue({
                       </Link>
                       {s.priority === 1 ? <span className="ml-1 text-[10px] text-rose-600">⚡</span> : null}
                     </td>
-                    <td className="max-w-[240px] px-2 py-2">
+                    <td className="max-w-[320px] px-2 py-2 align-top">
                       <Link href={`/submissions/${s.id}`} className="block truncate text-slate-800 hover:underline">
                         {s.title}
                       </Link>
                       <span className="block truncate text-[10px] text-slate-400">
                         {PRODUCT_LABEL[s.productType]} · {CHANNEL_LABEL[s.channel]}
                       </span>
+                      {/* The decision note, inline. A floating panel in a dense
+                          table always covers a neighbouring row; this covers
+                          nothing and shows every note at once. */}
+                      {review?.notes ? (
+                        <span
+                          className="mt-0.5 block truncate text-[11px] text-slate-500"
+                          title={review.notes}
+                        >
+                          <span
+                            className={
+                              review.decision === "APPROVE"
+                                ? "text-emerald-600"
+                                : review.decision === "REJECT"
+                                  ? "text-rose-600"
+                                  : "text-amber-600"
+                            }
+                          >
+                            {review.decision === "APPROVE" ? "✓" : review.decision === "REJECT" ? "✕" : "↩"}
+                          </span>{" "}
+                          {review.notes}
+                        </span>
+                      ) : null}
                     </td>
-                    <td className="max-w-[130px] px-2 py-2">
+                    <td className="max-w-[130px] px-2 py-2 align-top">
                       <Link
                         href={toggleUrl(q, "partner", s.partnerId)}
                         className="block truncate text-xs text-slate-500 hover:text-slate-900 hover:underline"
@@ -409,7 +431,7 @@ export default async function Queue({
                         {s.partner.name}
                       </Link>
                     </td>
-                    <td className="px-2 py-2">
+                    <td className="px-2 py-2 align-top">
                       <Tooltip
                         side="right"
                         content={
@@ -435,7 +457,7 @@ export default async function Queue({
                         <RiskBar score={risk} />
                       </Tooltip>
                     </td>
-                    <td className="whitespace-nowrap px-2 py-2">
+                    <td className="whitespace-nowrap px-2 py-2 align-top">
                       {findings.length === 0 ? (
                         <span className="text-xs text-emerald-600">Clean</span>
                       ) : (
@@ -491,49 +513,12 @@ export default async function Queue({
                         </Tooltip>
                       )}
                     </td>
-                    {/* A settled submission carries the reason it was settled.
-                        Reading "why was this rejected" should not cost a page
-                        load when the answer is one sentence. */}
-                    <td className="whitespace-nowrap px-2 py-2">
-                      {review ? (
-                        <Tooltip
-                          side="right"
-                          content={
-                            <>
-                              <p
-                                className={`text-[11px] font-semibold ${
-                                  review.decision === "APPROVE"
-                                    ? "text-emerald-700"
-                                    : review.decision === "REJECT"
-                                      ? "text-rose-700"
-                                      : "text-amber-700"
-                                }`}
-                              >
-                                {review.decision === "APPROVE"
-                                  ? "Approved"
-                                  : review.decision === "REJECT"
-                                    ? "Rejected"
-                                    : "Changes requested"}
-                              </p>
-                              <p className="text-[10px] text-slate-400">
-                                {review.reviewer.name ?? review.reviewer.email} ·{" "}
-                                {relativeTime(review.createdAt)}
-                              </p>
-                              <p className="mt-1.5 text-[11px] leading-snug text-slate-600">
-                                {review.notes || "No note was left."}
-                              </p>
-                            </>
-                          }
-                        >
-                          <Badge className={STATUS_CLASS[s.status]}>{STATUS_LABEL[s.status]}</Badge>
-                        </Tooltip>
-                      ) : (
-                        <Link href={toggleUrl(q, "status", s.status)}>
-                          <Badge className={STATUS_CLASS[s.status]}>{STATUS_LABEL[s.status]}</Badge>
-                        </Link>
-                      )}
+                    <td className="whitespace-nowrap px-2 py-2 align-top">
+                      <Link href={toggleUrl(q, "status", s.status)}>
+                        <Badge className={STATUS_CLASS[s.status]}>{STATUS_LABEL[s.status]}</Badge>
+                      </Link>
                     </td>
-                    <td className="px-2 py-2">
+                    <td className="px-2 py-2 align-top">
                       <OwnerSelect submissionId={s.id} value={s.assignedToId} reviewers={reviewerOptions} />
                     </td>
                     {/* A settled submission has no SLA left to run. Showing
