@@ -17,12 +17,23 @@ export const dynamic = "force-dynamic";
  * conversation obvious: a partner shipping four findings an ad is a
  * relationship problem, not a queue to work harder at.
  */
-export default async function Partners() {
+export default async function Partners({
+  searchParams,
+}: {
+  searchParams: Promise<{ q?: string }>;
+}) {
   const session = await auth();
   if (!session?.user) redirect("/signin");
   if (!["MANAGER", "ADMIN"].includes(session.user.role)) redirect("/queue");
 
-  const partners = await prisma.partner.findMany({
+  // Four partners fit on a screen; two hundred affiliates do not, and finding
+  // one to issue a link to is the most common reason to open this page at all.
+  const { q } = await searchParams;
+  const query = q?.trim() ?? "";
+
+  const [partners, totalPartners] = await Promise.all([
+    prisma.partner.findMany({
+    where: query ? { name: { contains: query, mode: "insensitive" } } : {},
     orderBy: { trustScore: "asc" },
     include: {
       intakeLinks: { where: { revokedAt: null }, orderBy: { createdAt: "desc" }, take: 1 },
@@ -35,7 +46,9 @@ export default async function Partners() {
         },
       },
     },
-  });
+    }),
+    prisma.partner.count(),
+  ]);
 
   const findings = await prisma.finding.findMany({
     where: { source: { in: ["RULE", "AI"] } },
@@ -46,12 +59,38 @@ export default async function Partners() {
 
   return (
     <div className="mx-auto max-w-4xl space-y-5">
-      <div>
-        <h1 className="text-lg font-semibold text-slate-900">Partners</h1>
-        <p className="text-xs text-slate-500">
-          Everyone who can send us an ad. A partner without an intake link has no way in except email.
-        </p>
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="text-lg font-semibold text-slate-900">Partners</h1>
+          <p className="text-xs text-slate-500">
+            {query
+              ? `${partners.length} of ${totalPartners} matching “${query}”`
+              : "Everyone who can send us an ad. A partner without an intake link has no way in except email."}
+          </p>
+        </div>
+        <form method="GET" className="flex items-center gap-1.5">
+          <input
+            name="q"
+            defaultValue={query}
+            placeholder="Search partners…"
+            className="w-56 rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-800 outline-none placeholder:text-slate-400 focus:border-slate-400"
+          />
+          {query ? (
+            <Link
+              href="/partners"
+              className="rounded-md border border-slate-200 bg-white px-2 py-1.5 text-[11px] font-medium text-slate-600 transition hover:border-slate-400 hover:text-slate-900"
+            >
+              Clear
+            </Link>
+          ) : null}
+        </form>
       </div>
+
+      {partners.length === 0 ? (
+        <p className="rounded-lg border border-slate-200 bg-white px-5 py-10 text-center text-sm text-slate-500">
+          No partner matches “{query}”.
+        </p>
+      ) : null}
 
       <ul className="space-y-3">
         {partners.map((p) => {
