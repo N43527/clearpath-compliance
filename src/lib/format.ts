@@ -85,3 +85,43 @@ export function isOverdue(dueAt: Date | null, status: SubmissionStatus): boolean
   if (["APPROVED", "REJECTED", "WITHDRAWN"].includes(status)) return false;
   return dueAt.getTime() < Date.now();
 }
+
+
+/**
+ * Severity, as a partner reads it.
+ *
+ * "Must fix" rendered in two different colours for BLOCKER and HIGH told the
+ * reader nothing — same words, different colour, no explanation. Each level now
+ * has its own label and its own consequence, so the colour is reinforcement
+ * rather than the only signal.
+ */
+export const PARTNER_SEVERITY: Record<
+  Severity,
+  { label: string; consequence: string; chip: string }
+> = {
+  BLOCKER: {
+    label: "Blocks launch",
+    consequence: "This ad cannot run until this is changed.",
+    chip: "bg-rose-600 text-white",
+  },
+  HIGH: {
+    label: "Must fix",
+    consequence: "We will send this back if it is left as is.",
+    chip: "bg-orange-500 text-white",
+  },
+  MEDIUM: {
+    label: "Should fix",
+    consequence: "Not a blocker, but it is likely to come up.",
+    chip: "bg-amber-400 text-amber-950",
+  },
+  LOW: {
+    label: "Optional",
+    consequence: "A small improvement, your call.",
+    chip: "bg-slate-200 text-slate-700",
+  },
+  INFO: {
+    label: "For information",
+    consequence: "No change needed.",
+    chip: "bg-slate-100 text-slate-600",
+  },
+};

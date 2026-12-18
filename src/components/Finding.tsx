@@ -1,6 +1,7 @@
 import { Button } from "@/components/ui";
 import { SEVERITY_CLASS, SOURCE_LABEL } from "@/lib/format";
 import { setFindingStatus } from "@/lib/actions";
+import { FindingEditor } from "@/components/FindingEditor";
 import type { Finding as FindingModel, Rule } from "@prisma/client";
 
 /**
@@ -69,8 +70,12 @@ export function FindingRow({
           </p>
         ) : null}
 
+        {f.editedAt ? (
+          <p className="text-[10px] text-slate-400">Reworded by a reviewer before sending.</p>
+        ) : null}
+
         {actionable ? (
-          <div className="flex gap-1.5 pt-0.5">
+          <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
             {f.status !== "ACCEPTED" ? (
               <form action={setFindingStatus.bind(null, f.id, "ACCEPTED", undefined)}>
                 <Button type="submit" variant="secondary" className="!px-2 !py-0.5 !text-[11px]">
@@ -93,6 +98,10 @@ export function FindingRow({
                 </Button>
               </form>
             )}
+            <FindingEditor finding={f} />
+            <span className="ml-auto text-[10px] text-slate-400">
+              {f.status === "DISMISSED" ? "Hidden from the partner" : "Visible to the partner"}
+            </span>
           </div>
         ) : null}
       </div>

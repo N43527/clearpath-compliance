@@ -381,3 +381,84 @@ export async function issueShareLink(submissionId: string) {
   revalidatePath(`/submissions/${submissionId}`);
   return link.token;
 }
+
+/**
+ * Rewrite a finding before it reaches the partner.
+ *
+ * The screens produce a draft, not a verdict. A reviewer who can fix a
+ * half-right suggestion or soften a phrasing in ten seconds saves the partner a
+ * whole round trip — and a round trip is the unit of cost this product exists
+ * to reduce. The original text is preserved so the edit is auditable and so
+ * pre-screen precision is still measured against what the machine actually
+ * wrote, not against what a human improved it into.
+ */
+export async function updateFinding(findingId: string, formData: FormData) {
+  const user = await requireUser(["REVIEWER", "MANAGER", "ADMIN"]);
+  const existing = await prisma.finding.findUnique({
+    where: { id: findingId },
+    include: { version: { select: { submissionId: true } } },
+  });
+  if (!existing) throw new Error("Unknown finding.");
+
+  const title = String(formData.get("title") ?? "").trim();
+  const detail = String(formData.get("detail") ?? "").trim();
+  const suggestion = String(formData.get("suggestion") ?? "").trim();
+  const excerpt = String(formData.get("excerpt") ?? "").trim();
+  const severity = String(formData.get("severity") ?? existing.severity);
+  if (!title) throw new Error("A finding needs a title.");
+
+  await prisma.finding.update({
+    where: { id: findingId },
+    data: {
+      title,
+      detail,
+      suggestion: suggestion || null,
+      excerpt: excerpt || null,
+      severity: severity as "BLOCKER",
+      editedAt: new Date(),
+      editedById: user.id,
+      // Capture the machine's wording the first time it is changed, not on
+      // every subsequent edit.
+      originalTitle: existing.originalTitle ?? existing.title,
+      originalDetail: existing.originalDetail ?? existing.detail,
+      originalSuggestion: existing.originalSuggestion ?? existing.suggestion,
+      // Editing is an implicit endorsement: you do not rewrite a finding you
+      // think is wrong, you dismiss it.
+      status: existing.status === "DISMISSED" ? existing.status : "ACCEPTED",
+    },
+  });
+
+  await recordAudit("FINDING_EDITED", `Reworded before sending to the partner: ${title}`, {
+    submissionId: existing.version.submissionId,
+    actorId: user.id,
+    metadata: { findingId },
+  });
+  revalidatePath(`/submissions/${existing.version.submissionId}`);
+}
+
+/** A partner replying through their link. Public by definition — no internal notes. */
+export async function commentViaLink(token: string, formData: FormData) {
+  const { resolveShareLink } = await import("./shareLinks");
+  const link = await resolveShareLink(token);
+  if (!link.ok) throw new Error("This link is no longer valid.");
+
+  const body = String(formData.get("body") ?? "").trim();
+  if (!body) return;
+
+  const submission = await prisma.submission.findUnique({
+    where: { id: link.submissionId },
+    select: { submittedById: true },
+  });
+  if (!submission) throw new Error("Submission not found.");
+
+  await prisma.comment.create({
+    data: { submissionId: link.submissionId, authorId: submission.submittedById, body, internal: false },
+  });
+  await recordAudit("PARTNER_COMMENT", "Partner replied via their link.", {
+    submissionId: link.submissionId,
+    actorId: submission.submittedById,
+  });
+
+  revalidatePath(`/p/${token}`);
+  revalidatePath(`/submissions/${link.submissionId}`);
+}

@@ -229,6 +229,18 @@ model Finding {
   excerpt    String?       @db.Text // the offending span, so the reviewer sees it in context
   suggestion String?       @db.Text
 
+  // A reviewer may rewrite any of the text below before it reaches the partner.
+  // The machine draft is a starting point, not a verdict: softening a harsh
+  // phrasing or correcting a half-right suggestion takes a reviewer seconds and
+  // saves the partner a wasted round trip. originalTitle/-Detail/-Suggestion
+  // keep the draft so the edit is auditable and the AI's precision can still be
+  // measured against what it actually produced.
+  editedAt           DateTime?
+  editedById         String?
+  originalTitle      String?
+  originalDetail     String?  @db.Text
+  originalSuggestion String?  @db.Text
+
   resolvedAt DateTime?
   createdAt  DateTime      @default(now())
 
