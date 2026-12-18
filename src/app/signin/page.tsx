@@ -58,7 +58,7 @@ export default async function SignIn({
   const { error } = await searchParams;
   const googleEnabled = Boolean(process.env.AUTH_GOOGLE_ID);
 
-  const [ruleCount, showcase] = await Promise.all([
+  const [ruleCount, showcase, journey] = await Promise.all([
     prisma.rule.count(),
     prisma.submission.findFirst({
       where: { reference: "CP-2002" },
@@ -70,9 +70,18 @@ export default async function SignIn({
         },
       },
     }),
+    prisma.submission.findFirst({
+      where: { reference: "CP-2008" },
+      select: {
+        versions: { orderBy: { versionNo: "asc" }, select: { aiRiskScore: true } },
+      },
+    }),
   ]);
   const showcaseFindings = showcase?.versions[0]?.findings ?? [];
   const showcaseBlockers = showcaseFindings.filter((f) => f.severity === "BLOCKER").length;
+  const journeyVersions = journey?.versions ?? [];
+  const journeyFrom = journeyVersions[0]?.aiRiskScore ?? null;
+  const journeyTo = journeyVersions[journeyVersions.length - 1]?.aiRiskScore ?? null;
 
   async function demoSignIn(formData: FormData) {
     "use server";
@@ -234,6 +243,15 @@ export default async function SignIn({
             Worth a look once you are in
           </p>
           <ul className="space-y-1.5">
+            <li>
+              <span className="font-medium text-slate-800">CP-2008</span> — the whole loop in one
+              record: an ad arrives, goes back for changes, and is approved on version{" "}
+              {journeyVersions.length || 4}
+              {journeyFrom !== null && journeyTo !== null
+                ? `, its risk score falling ${journeyFrom} to ${journeyTo} along the way`
+                : ""}
+              . Every revision keeps its change note, so the decision trail reads end to end.
+            </li>
             <li>
               <span className="font-medium text-slate-800">CP-2002</span> — the affiliate nightmare. Guaranteed
               approval, no credit check, fake urgency.
