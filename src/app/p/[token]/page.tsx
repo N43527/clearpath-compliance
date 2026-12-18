@@ -140,7 +140,12 @@ export default async function PartnerView({ params }: { params: Promise<{ token:
       ) : null}
 
       {/* ── Two columns: checklist | editor ── */}
-      <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,480px)] lg:items-start">
+      {/* No `items-start` here. A sticky child needs room to travel inside its
+          containing block, and `align-items: start` shrinks each column's box to
+          its own content height — which gives sticky zero travel, so the column
+          silently scrolls away instead of pinning. The columns stretch to the
+          row height and the sticky element lives one level in. */}
+      <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,480px)]">
         {/* Left: what to change */}
         <div>
           <h2 className="mb-2 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
@@ -161,7 +166,10 @@ export default async function PartnerView({ params }: { params: Promise<{ token:
         </div>
 
         {/* Right: the ad, sticky so the checklist scrolls past it */}
-        <div className="lg:sticky lg:top-6">
+        {/* Outer div is the grid item and stretches; the inner one does the
+            sticking. */}
+        <div>
+          <div className="lg:sticky lg:top-6">
           <h2 className="mb-2 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
             {awaitingThem ? "Your ad — edit it here" : "Your ad"}
           </h2>
@@ -238,6 +246,7 @@ export default async function PartnerView({ params }: { params: Promise<{ token:
                 Send reply
               </button>
             </form>
+          </div>
           </div>
         </div>
       </div>
