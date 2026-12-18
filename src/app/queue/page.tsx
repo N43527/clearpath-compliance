@@ -140,8 +140,11 @@ export default async function Queue({
       case "ref":
         return a.s.reference.localeCompare(b.s.reference) * mult;
       default: {
-        const av = a.s.dueAt?.getTime() ?? Number.POSITIVE_INFINITY;
-        const bv = b.s.dueAt?.getTime() ?? Number.POSITIVE_INFINITY;
+        // In Done the column is "Decided", so sort by that.
+        const pick = (x: (typeof rows)[number]) =>
+          q.stage === "done" ? (x.s.decidedAt ?? x.s.dueAt) : x.s.dueAt;
+        const av = pick(a)?.getTime() ?? Number.POSITIVE_INFINITY;
+        const bv = pick(b)?.getTime() ?? Number.POSITIVE_INFINITY;
         if (!Number.isFinite(av) && !Number.isFinite(bv)) return a.s.reference.localeCompare(b.s.reference);
         if (!Number.isFinite(av)) return 1;
         if (!Number.isFinite(bv)) return -1;
@@ -376,7 +379,9 @@ export default async function Queue({
                   <Th href={sortHref("findings")}>Findings {caret("findings")}</Th>
                   <Th>Status</Th>
                   <Th>Owner</Th>
-                  <Th href={sortHref("due")} className="pr-4">Due {caret("due")}</Th>
+                  <Th href={sortHref("due")} className="pr-4">
+                    {q.stage === "done" ? "Decided" : "Due"} {caret("due")}
+                  </Th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -496,7 +501,7 @@ export default async function Queue({
                           content={
                             <>
                               <p
-                                className={`text-xs font-semibold ${
+                                className={`text-[11px] font-semibold ${
                                   review.decision === "APPROVE"
                                     ? "text-emerald-700"
                                     : review.decision === "REJECT"
@@ -510,11 +515,11 @@ export default async function Queue({
                                     ? "Rejected"
                                     : "Changes requested"}
                               </p>
-                              <p className="mt-0.5 text-[11px] text-slate-400">
+                              <p className="text-[10px] text-slate-400">
                                 {review.reviewer.name ?? review.reviewer.email} ·{" "}
                                 {relativeTime(review.createdAt)}
                               </p>
-                              <p className="mt-2 border-t border-slate-100 pt-2 text-[11px] leading-relaxed text-slate-600">
+                              <p className="mt-1.5 text-[11px] leading-snug text-slate-600">
                                 {review.notes || "No note was left."}
                               </p>
                             </>
@@ -531,10 +536,17 @@ export default async function Queue({
                     <td className="px-2 py-2">
                       <OwnerSelect submissionId={s.id} value={s.assignedToId} reviewers={reviewerOptions} />
                     </td>
+                    {/* A settled submission has no SLA left to run. Showing
+                        "in 2d" against something approved yesterday is just
+                        wrong; show when it was actually decided. */}
                     <td className="whitespace-nowrap py-2 pl-2 pr-4 text-xs">
-                      <span className={overdue ? "font-medium text-rose-600" : "text-slate-500"}>
-                        {relativeTime(s.dueAt)}
-                      </span>
+                      {s.decidedAt ? (
+                        <span className="text-slate-500">{relativeTime(s.decidedAt)}</span>
+                      ) : (
+                        <span className={overdue ? "font-medium text-rose-600" : "text-slate-500"}>
+                          {relativeTime(s.dueAt)}
+                        </span>
+                      )}
                     </td>
                   </tr>
                 ))}

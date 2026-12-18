@@ -32,9 +32,13 @@ export function Tooltip({
    */
   side?: "top" | "right";
 }) {
+  // Anchored to the top of the trigger rather than centred on it. Centring a
+  // tall panel in a table row means it spills equally over the row above and
+  // the row below; growing downward from the top edge keeps the rows you have
+  // already scanned clear.
   const position =
     side === "right"
-      ? "left-full top-1/2 -translate-y-1/2 pl-2"
+      ? "left-full top-0 -mt-1 pl-2"
       : `bottom-full pb-2 ${align === "right" ? "right-0" : "left-0"}`;
 
   return (
@@ -46,7 +50,7 @@ export function Tooltip({
       <span className={`absolute z-50 hidden group-hover/tt:block ${position}`}>
         <span
           role="tooltip"
-          className="block w-72 rounded-lg border border-slate-200 bg-white p-3 text-left shadow-lg"
+          className="block w-64 rounded-lg border border-slate-200 bg-white p-2.5 text-left shadow-lg"
         >
           {content}
         </span>
