@@ -93,9 +93,18 @@ export default async function PartnerView({ params }: { params: Promise<{ token:
   // Making the partner wait for a human to relay what the machine found is a
   // round trip this product exists to remove, so the page stays editable and
   // says plainly that these are automated checks, not a reviewer's verdict.
+  //
+  // The distinction that matters is blocking versus not, and the message has
+  // to track the finding count rather than only the blocking count. An earlier
+  // version said "nothing flagged" whenever nothing was blocking, which was
+  // printed directly above a finding — true of blockers, plainly false to
+  // anyone reading the page.
   const justRevised = latest.versionNo > 1 && !sentBack && !approved;
-  const stillOutstanding = justRevised && blocking.length > 0;
-  const awaitingThem = sentBack || stillOutstanding;
+  const stillBlocking = justRevised && blocking.length > 0;
+  const suggestionsOnly = justRevised && blocking.length === 0 && findings.length > 0;
+  const clean = justRevised && findings.length === 0;
+  const awaitingThem = sentBack || stillBlocking;
+  const canStillEdit = awaitingThem || suggestionsOnly;
   const awaitingUs = !approved && !awaitingThem;
 
   // Desktop is a two-pane app shell rather than one long scrolling page.
@@ -136,27 +145,31 @@ export default async function PartnerView({ params }: { params: Promise<{ token:
         <h1 className="text-base font-semibold text-slate-900">
           {approved
             ? "Approved — you're clear to run this ad"
-            : stillOutstanding
-              ? `Changes received — ${blocking.length} ${blocking.length === 1 ? "thing is" : "things are"} still outstanding`
+            : stillBlocking
+              ? `Changes received — ${blocking.length} ${blocking.length === 1 ? "thing is" : "things are"} still blocking`
               : sentBack
                 ? blocking.length
                   ? `${blocking.length} ${blocking.length === 1 ? "thing needs" : "things need"} changing before this ad can run`
                   : "A few changes before this ad can run"
-                : justRevised
-                  ? "Changes received — nothing flagged"
-                  : "We're reviewing this now"}
+                : suggestionsOnly
+                  ? `Changes received — nothing blocking, ${findings.length} ${findings.length === 1 ? "suggestion" : "suggestions"}`
+                  : clean
+                    ? "Changes received — nothing flagged"
+                    : "We're reviewing this now"}
         </h1>
         <p className="mt-1 text-sm text-slate-600">
           {approved
             ? "Nothing more to do."
-            : stillOutstanding
+            : stillBlocking
               ? "We re-checked the moment you sent it. These are automated checks rather than a reviewer's verdict, so you can fix them now instead of waiting for us to come back to you."
-              : sentBack
+              : suggestionsOnly
+                ? "Nothing here stops the ad running. A reviewer will look either way — you can act on the suggestion below first if you want to, or leave it."
+                : sentBack
                 ? // Precise about what is and is not immediate: the ad waits for
                   // the button, replies do not. Overclaiming here costs trust the
                   // first time a partner notices their reply went out early.
                   "Work down the list on the left and edit the ad on the right. Your edits are only sent when you press Send back for review; replies post straight away."
-                : justRevised
+                : clean
                   ? "The automated checks found nothing this time. A reviewer will confirm and we'll email you."
                   : "Nothing needed from you yet — we'll be in touch if anything has to change."}
         </p>
@@ -262,9 +275,9 @@ export default async function PartnerView({ params }: { params: Promise<{ token:
         <div className="lg:min-h-0 lg:overflow-y-auto lg:pr-1 lg:[scrollbar-gutter:stable]">
           <div>
           <h2 className="mb-2 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
-            {awaitingThem ? "Your ad — edit it here" : awaitingUs ? "Your ad — with us for review" : "Your ad"}
+            {canStillEdit ? "Your ad — edit it here" : awaitingUs ? "Your ad — with us for review" : "Your ad"}
           </h2>
-          {awaitingThem ? (
+          {canStillEdit ? (
             <form action={reviseViaLink.bind(null, token)} className="space-y-3 rounded-lg border border-slate-200 bg-white px-4 py-4">
               <PartnerEditor
                 headline={latest.headline ?? ""}
