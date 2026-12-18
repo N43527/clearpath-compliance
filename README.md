@@ -13,9 +13,11 @@ Password for every demo account is `clearpath2026`.
 | `manager@clearpath.test` | Compliance manager | Queue, partners, analytics. **Start here.** |
 | `reviewer@clearpath.test` | Reviewer | The queue — triage and decide |
 
-Partners have no account at all. To see their side, open a submission as a
-reviewer and create a **Partner link**, or go to **Partners** and create an
-**intake link** — then open either in a private window.
+Partners do not work through an account. There is a partner login on the
+sign-in page, but it is deliberately almost empty — it reaches the rule library
+and nothing else. To see their actual side, open a submission as a reviewer and
+create a **Partner link**, or go to **Partners** and create an **intake link**
+— then open either in a private window.
 
 The [rule library](https://clearpath-compliance-omega.vercel.app/rules) is
 public and needs no sign-in.
@@ -85,11 +87,16 @@ own field — most violations live in the fine print.
 
 **A pre-screen before a human opens anything.** Two layers:
 
-- **21 deterministic rules** with citations — Reg Z, UDAAP, FCRA, the MAP Rule,
+- **16 deterministic rules** with citations — Reg Z, UDAAP, FCRA, the MAP Rule,
   SAFE Act, CAN-SPAM, TCPA, FTC affiliate disclosure. Objectively present or
   absent. Free, instant, identical every run.
 - **An AI judgment screen** for net impression: whether an ad that satisfies
-  every literal requirement still leaves a consumer with the wrong idea.
+  every literal requirement still leaves a consumer with the wrong idea. It is
+  constrained to **4 published judgment rules** rather than asked for a free
+  opinion, so what it raises is something a partner could have read in advance.
+
+That is 20 published rules in total, all of them on `/rules` with the
+regulation behind each.
 
 **Findings arrive with the feedback already written** — citation, offending
 excerpt, suggested rewrite. The reviewer confirms, dismisses, **rewrites**, or
@@ -377,11 +384,11 @@ degrade rather than break.
 
 | | |
 |---|---|
-| **Queue → All** | 31 submissions over a fortnight, four stages |
-| **CP-2002** | The affiliate nightmare: guaranteed approval, no credit check, manufactured urgency, a rate with no APR |
-| **CP-2008** | A full round trip across four versions — step the tabs for the diff and delta |
+| **CP-2008** | **Start here.** A full round trip across four versions, risk falling 78 → 15. Step the tabs for the diff and delta |
+| **Queue → All** | 32 submissions over a fortnight, four stages |
+| **CP-2002** | The affiliate nightmare: guaranteed approval, no credit check, manufactured urgency, a rate with no APR. All three finding sources at once |
 | **CP-2009** | Passes clean. Its `2% cash back` is correctly *not* flagged |
-| **CP-2007** | Literally accurate, passes every rule. Only the AI screen catches it |
+| **CP-2007** | Literally accurate, passes every deterministic rule. Only the judgment screen and a reviewer catch it |
 | **Analytics** | Manager only |
 | **Partners** | Trust scores with their inputs, and intake links |
 | **/rules** | Public. Filter by product and channel |
