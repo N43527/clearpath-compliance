@@ -99,13 +99,27 @@ export default async function PartnerView({ params }: { params: Promise<{ token:
   // version said "nothing flagged" whenever nothing was blocking, which was
   // printed directly above a finding — true of blockers, plainly false to
   // anyone reading the page.
-  const justRevised = latest.versionNo > 1 && !sentBack && !approved;
-  const stillBlocking = justRevised && blocking.length > 0;
-  const suggestionsOnly = justRevised && blocking.length === 0 && findings.length > 0;
-  const clean = justRevised && findings.length === 0;
+  /**
+   * Whose move is it?
+   *
+   * Keyed on what is outstanding, not on how the submission got here. An
+   * earlier version gated this on versionNo > 1, so a *first* submission
+   * carrying two must-fix findings was locked read-only under the words
+   * "nothing needed from you yet" — a page listing problems and refusing to
+   * let anyone solve them.
+   *
+   * The principle: if something is flagged and the ad is not settled, the
+   * partner can act on it now. Waiting for a human to relay what the machine
+   * already said is the round trip this product exists to remove.
+   */
+  const settled = approved || submission.status === "WITHDRAWN";
+  const revised = latest.versionNo > 1;
+  const stillBlocking = !settled && blocking.length > 0;
+  const suggestionsOnly = !settled && blocking.length === 0 && findings.length > 0;
+  const clean = !settled && findings.length === 0;
   const awaitingThem = sentBack || stillBlocking;
-  const canStillEdit = awaitingThem || suggestionsOnly;
-  const awaitingUs = !approved && !awaitingThem;
+  const canStillEdit = !settled;
+  const awaitingUs = !settled && findings.length === 0;
 
   // Desktop is a two-pane app shell rather than one long scrolling page.
   // Sticky was the obvious first choice and it is subtly wrong here: a sticky
@@ -137,7 +151,7 @@ export default async function PartnerView({ params }: { params: Promise<{ token:
             ? "border-emerald-200 bg-emerald-50"
             : awaitingThem
               ? "border-amber-200 bg-amber-50"
-              : justRevised
+              : suggestionsOnly
                 ? "border-sky-200 bg-sky-50"
                 : "border-slate-200 bg-white"
         }`}
@@ -146,30 +160,21 @@ export default async function PartnerView({ params }: { params: Promise<{ token:
           {approved
             ? "Approved — you're clear to run this ad"
             : stillBlocking
-              ? `Changes received — ${blocking.length} ${blocking.length === 1 ? "thing is" : "things are"} still blocking`
-              : sentBack
-                ? blocking.length
-                  ? `${blocking.length} ${blocking.length === 1 ? "thing needs" : "things need"} changing before this ad can run`
-                  : "A few changes before this ad can run"
-                : suggestionsOnly
-                  ? `Changes received — nothing blocking, ${findings.length} ${findings.length === 1 ? "suggestion" : "suggestions"}`
-                  : clean
-                    ? "Changes received — nothing flagged"
-                    : "We're reviewing this now"}
+              ? `${blocking.length} ${blocking.length === 1 ? "thing needs" : "things need"} changing before this ad can run`
+              : suggestionsOnly
+                ? `Nothing blocking — ${findings.length} ${findings.length === 1 ? "suggestion" : "suggestions"}`
+                : clean && revised
+                  ? "Changes received — nothing flagged"
+                  : "We're reviewing this now"}
         </h1>
         <p className="mt-1 text-sm text-slate-600">
           {approved
             ? "Nothing more to do."
             : stillBlocking
-              ? "We re-checked the moment you sent it. These are automated checks rather than a reviewer's verdict, so you can fix them now instead of waiting for us to come back to you."
+              ? "These came from automated checks rather than a reviewer, so you can fix them now instead of waiting for us to come back to you. Your edits are only sent when you press the button; replies post straight away."
               : suggestionsOnly
-                ? "Nothing here stops the ad running. A reviewer will look either way — you can act on the suggestion below first if you want to, or leave it."
-                : sentBack
-                ? // Precise about what is and is not immediate: the ad waits for
-                  // the button, replies do not. Overclaiming here costs trust the
-                  // first time a partner notices their reply went out early.
-                  "Work down the list on the left and edit the ad on the right. Your edits are only sent when you press Send back for review; replies post straight away."
-                : clean
+                ? "Nothing here stops the ad running. A reviewer will look either way — act on the suggestions first if you want to, or leave them."
+                : clean && revised
                   ? "The automated checks found nothing this time. A reviewer will confirm and we'll email you."
                   : "Nothing needed from you yet — we'll be in touch if anything has to change."}
         </p>
