@@ -321,7 +321,11 @@ export default async function Queue({
 
       {/* ── Applied filters ──────────────────────────────── */}
       {nActive > 0 ? (
-        <div className="flex flex-wrap items-center gap-1.5">
+        // Right-aligned under the controls that produce them. Starting at the
+        // far left put several centimetres of empty row between the chips and
+        // the Filter button the reader just used, and left "Clear all"
+        // floating in dead space where it went unnoticed.
+        <div className="flex flex-wrap items-center justify-end gap-1.5">
           {q.q ? <FilterChip field="Search" value={q.q} href={setUrl(q, { q: undefined })} /> : null}
           {q.severity ? (
             <FilterChip
@@ -361,7 +365,10 @@ export default async function Queue({
               href={toggleUrl(q, "partner", v)}
             />
           ))}
-          <Link href="/queue" className="ml-1 text-[11px] text-slate-400 underline underline-offset-2 hover:text-slate-900">
+          <Link
+            href={`/queue?stage=${q.stage}`}
+            className="ml-1 rounded border border-slate-200 bg-white px-1.5 py-0.5 text-[11px] font-medium text-slate-600 transition hover:border-slate-400 hover:text-slate-900"
+          >
             Clear all
           </Link>
         </div>
