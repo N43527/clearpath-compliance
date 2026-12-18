@@ -116,8 +116,8 @@ export default async function SignIn({
                 objective rule. Only the AI screen catches it.
               </li>
               <li>
-                <span className="font-medium text-slate-800">Pre-check</span> — paste your own ad copy and see what
-                comes back, without submitting anything.
+                <span className="font-medium text-slate-800">The partner side</span> — open a submission as a
+                reviewer, create a partner link, and view it in a private window. No account needed.
               </li>
             </ul>
           </div>
