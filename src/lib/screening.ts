@@ -28,9 +28,39 @@ export function slaDueDate(priority: number, from = new Date()): Date {
   return new Date(from.getTime() + hours * 3600_000);
 }
 
+/**
+ * The next human-facing reference, from a database sequence.
+ *
+ * This used to be `2000 + count + 1`, which is wrong in two ways that both
+ * showed up in practice. Deleting a submission lowers the count, so the next
+ * reference collides with one already issued — the insert fails and the
+ * partner sees a server error for a correctly filled form. And two partners
+ * submitting at the same moment read the same count and race for the same
+ * reference.
+ *
+ * A sequence has neither problem: it is monotonic, it is not affected by
+ * deletes, and nextval is atomic. References are permanent identifiers that
+ * people quote in email, so gaps are fine and reuse is not.
+ */
 export async function nextReference(): Promise<string> {
-  const count = await prisma.submission.count();
-  return `CP-${(2000 + count + 1).toString()}`;
+  await prisma.$executeRawUnsafe(`CREATE SEQUENCE IF NOT EXISTS submission_reference_seq START WITH 2001`);
+
+  // Bring the sequence past anything that already exists, once. Harmless to
+  // re-run: setval only ever moves it forward.
+  const [{ max }] = await prisma.$queryRawUnsafe<{ max: number | null }[]>(
+    `SELECT MAX(NULLIF(regexp_replace(reference, '\\D', '', 'g'), '')::int) AS max FROM "Submission"`,
+  );
+  const [{ last }] = await prisma.$queryRawUnsafe<{ last: number }[]>(
+    `SELECT last_value::int AS last FROM submission_reference_seq`,
+  );
+  if (max !== null && max >= last) {
+    await prisma.$executeRawUnsafe(`SELECT setval('submission_reference_seq', ${max + 1}, false)`);
+  }
+
+  const [{ next }] = await prisma.$queryRawUnsafe<{ next: number }[]>(
+    `SELECT nextval('submission_reference_seq')::int AS next`,
+  );
+  return `CP-${next}`;
 }
 
 export async function recordAudit(
