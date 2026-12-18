@@ -108,11 +108,17 @@ export default async function PartnerView({ params }: { params: Promise<{ token:
   // collapses back to a normal page.
   return (
     <div className="mx-auto flex max-w-6xl flex-col px-5 py-8 lg:h-screen lg:overflow-hidden">
-      <div className="mb-6 flex shrink-0 items-center gap-2 text-xs text-slate-400">
+      <div className="mb-6 flex shrink-0 flex-wrap items-center gap-2 text-xs text-slate-400">
         <span className="flex h-5 w-5 items-center justify-center rounded bg-slate-900 text-[9px] font-bold text-white">
           CP
         </span>
         ClearPath Financial · Marketing compliance
+        <span className="ml-auto flex items-center gap-1.5">
+          <span className="text-slate-400">Reference</span>
+          <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] font-medium text-slate-700">
+            {submission.reference}
+          </span>
+        </span>
       </div>
 
       {/* ── Status banner ── */}
@@ -155,7 +161,8 @@ export default async function PartnerView({ params }: { params: Promise<{ token:
                   : "Nothing needed from you yet — we'll be in touch if anything has to change."}
         </p>
         <p className="mt-2 text-xs text-slate-400">
-          {submission.title} · {PRODUCT_LABEL[submission.productType]} · {CHANNEL_LABEL[submission.channel]} ·
+          <span className="font-mono text-slate-500">{submission.reference}</span> · {submission.title} ·{" "}
+          {PRODUCT_LABEL[submission.productType]} · {CHANNEL_LABEL[submission.channel]} ·
           submitted {relativeTime(submission.createdAt)}
           {submission.versions.length > 1 ? ` · you have sent ${submission.versions.length - 1} revision(s)` : ""}
         </p>
