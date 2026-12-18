@@ -333,13 +333,17 @@ export default async function Analytics() {
         <Card>
           <CardHeader
             title="Reviewer load"
-            subtitle="Open work is what they are holding now; decisions are all time"
+            subtitle="Open is what they hold right now; reviews is every call they have made"
           />
           <ul className="divide-y divide-slate-100">
             {reviewers.map((r) => {
               // "Assigned" was ambiguous: five assigned beside four decided
               // reads as though one is a subset of the other. These count
               // different things, so they are labelled as different things.
+              //
+              // Not "resolved" either: the count includes request-changes,
+              // which is precisely the case where nothing was resolved. It
+              // counts reviews written, so it says reviews.
               //
               // No load bar either — scaled against the busiest reviewer, two
               // open items rendered as a full-width bar, which reads as an
@@ -361,7 +365,7 @@ export default async function Analytics() {
                   <div className="w-px self-stretch bg-slate-100" />
                   <div className="shrink-0 text-right">
                     <p className="tnum text-sm font-semibold text-slate-700">{r._count.reviews}</p>
-                    <p className="text-[10px] text-slate-400">decided</p>
+                    <p className="text-[10px] text-slate-400">reviews</p>
                   </div>
                 </li>
               );
