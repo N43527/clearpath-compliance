@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import { useFormStatus } from "react-dom";
 import { checkIntakeDraft, submitViaIntake } from "@/lib/actions";
 import { CHANNEL_LABEL, PARTNER_SEVERITY, PRIORITY_LABEL, PRODUCT_LABEL } from "@/lib/format";
 import type { Channel, ProductType, Severity } from "@prisma/client";
@@ -31,6 +32,36 @@ type DraftFinding = {
 const input =
   "mt-1 w-full rounded-md border border-slate-200 px-3 py-2 text-sm outline-none focus:border-slate-900";
 
+/**
+ * The submit button lives in its own component so it can read useFormStatus.
+ *
+ * The form posts the server action directly rather than calling it inside a
+ * transition. The earlier version wrapped it in startTransition with a
+ * try/catch that re-threw the redirect — and a thrown redirect inside a
+ * transition callback is not something React can route, so it surfaced as
+ * error #441 and the navigation silently never happened. The submission was
+ * created; the partner was just never taken to it.
+ */
+function SubmitButton({ disabled }: { disabled: boolean }) {
+  const { pending } = useFormStatus();
+  return (
+    <button
+      type="submit"
+      disabled={pending || disabled}
+      className="flex w-full items-center justify-center gap-2 rounded-md bg-slate-900 px-4 py-2.5 text-sm font-medium text-white shadow-sm transition hover:bg-slate-700 disabled:cursor-not-allowed disabled:bg-slate-400"
+    >
+      {pending ? (
+        <>
+          <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-white/30 border-t-white" />
+          Sending&hellip;
+        </>
+      ) : (
+        "Send for review"
+      )}
+    </button>
+  );
+}
+
 export function IntakeForm({ token }: { token: string }) {
   const [productType, setProductType] = useState<ProductType>("PERSONAL_LOAN");
   const [channel, setChannel] = useState<Channel>("AFFILIATE_LANDING_PAGE");
@@ -43,9 +74,6 @@ export function IntakeForm({ token }: { token: string }) {
   const [result, setResult] = useState<{ findings: DraftFinding[]; aiRan: boolean } | null>(null);
   const [checkedText, setCheckedText] = useState<string | null>(null);
   const [checking, startCheck] = useTransition();
-  const [submitting, startSubmit] = useTransition();
-  const [error, setError] = useState<string | null>(null);
-
   const signature = [productType, channel, headline, bodyCopy, disclosure].join("|");
   const stale = result !== null && checkedText !== signature;
   const blockers = result?.findings.filter((f) => ["BLOCKER", "HIGH"].includes(f.severity)).length ?? 0;
@@ -90,21 +118,8 @@ export function IntakeForm({ token }: { token: string }) {
     });
   }
 
-  function submit(formData: FormData) {
-    setError(null);
-    startSubmit(async () => {
-      try {
-        await submitViaIntake(token, formData);
-      } catch (e) {
-        // A redirect throws by design; only surface anything else.
-        if ((e as { digest?: string })?.digest?.startsWith("NEXT_REDIRECT")) throw e;
-        setError(e instanceof Error ? e.message : "Something went wrong. Nothing was sent.");
-      }
-    });
-  }
-
   return (
-    <form action={submit} className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,340px)] lg:items-start">
+    <form action={submitViaIntake.bind(null, token)} className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,340px)] lg:items-start">
       <div className="space-y-3.5 rounded-lg border border-slate-200 bg-white px-5 py-5">
         <label className="block">
           <span className="text-xs font-medium text-slate-600">
@@ -303,26 +318,7 @@ export function IntakeForm({ token }: { token: string }) {
           </p>
         )}
 
-        {error ? (
-          <p className="rounded-md bg-rose-50 px-3 py-2 text-[11px] text-rose-700 ring-1 ring-inset ring-rose-200">
-            {error}
-          </p>
-        ) : null}
-
-        <button
-          type="submit"
-          disabled={submitting || !ready}
-          className="flex w-full items-center justify-center gap-2 rounded-md bg-slate-900 px-4 py-2.5 text-sm font-medium text-white shadow-sm transition hover:bg-slate-700 disabled:cursor-not-allowed disabled:bg-slate-400"
-        >
-          {submitting ? (
-            <>
-              <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-white/30 border-t-white" />
-              Sending&hellip;
-            </>
-          ) : (
-            "Send for review"
-          )}
-        </button>
+        <SubmitButton disabled={!ready} />
 
         {!ready ? (
           <ul className="space-y-0.5 text-[11px] text-slate-500">

@@ -60,7 +60,13 @@ async function main() {
     'textarea[name="bodyCopy"]',
     "GUARANTEED APPROVAL! No credit check required. Everyone is approved. Rates as low as 5.99%. Act now, only 3 spots left today.",
   );
-  await page.click("text=Check it before sending");
+  const checkBtn = page.locator('button:has-text("Check it before sending")');
+  await checkBtn.waitFor({ state: "visible" });
+  if (await checkBtn.isDisabled()) {
+    note("intake: Check stayed disabled after the body was filled");
+    console.log("   check button disabled — body length:", (await page.inputValue('textarea[name="bodyCopy"]')).length);
+  }
+  await checkBtn.click({ timeout: 20000 });
   await page.waitForSelector("text=/issue|issues/", { timeout: 60000 });
   const firstCheck = await page.locator("body").innerText();
   const blockers = (firstCheck.match(/Blocks launch/g) ?? []).length;
@@ -87,10 +93,22 @@ async function main() {
   console.log(`   after fix: ${/Nothing flagged|good to send/.test(second) ? "clean" : "still flagged"}`);
 
   console.log("4. send it");
-  await Promise.all([
-    page.waitForURL(/\/p\//, { timeout: 90000 }),
-    page.click('button:has-text("Send for review")'),
-  ]);
+  const sendBtn = page.locator('button:has-text("Send for review")');
+  if (await sendBtn.isDisabled()) {
+    const reasons = await page.locator("ul li").allInnerTexts().catch(() => []);
+    note(`intake: Send disabled with a valid form — reasons shown: ${reasons.slice(0, 3).join(" | ")}`);
+    console.log("   send disabled. title:", await page.inputValue('input[name="title"]'));
+  }
+  await sendBtn.click({ timeout: 20000 });
+  try {
+    await page.waitForURL(/\/p\//, { timeout: 90000 });
+  } catch {
+    const shown = (await page.locator("body").innerText()).replace(/\s+/g, " ");
+    const err = shown.match(/(Something went wrong[^.]*\.|This link is no longer valid[^.]*\.|[A-Z][^.]{10,120}not[^.]{0,60}\.)/)?.[0];
+    note(`intake submit: no navigation. page said: ${err ?? shown.slice(0, 160)}`);
+    await page.screenshot({ path: "/tmp/intake-submit-failure.png", fullPage: true });
+    throw new Error("submit did not navigate — screenshot at /tmp/intake-submit-failure.png");
+  }
   const submissionUrl = page.url();
   console.log(`   landed on ${submissionUrl.replace(BASE, "")}`);
   const afterSubmit = await contradictions(page, "after submit");
