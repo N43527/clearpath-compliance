@@ -170,49 +170,11 @@ export default async function PartnerView({ params }: { params: Promise<{ token:
               ))}
             </ol>
           )}
-
-        </div>
-
-        {/* Right: the ad, sticky so the checklist scrolls past it */}
-        {/* Outer div is the grid item and stretches; the inner one does the
-            sticking. */}
-        <div className="lg:min-h-0 lg:overflow-y-auto lg:pr-1">
-          <div>
-          <h2 className="mb-2 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
-            {awaitingThem ? "Your ad — edit it here" : "Your ad"}
-          </h2>
-          {awaitingThem ? (
-            <form action={reviseViaLink.bind(null, token)} className="space-y-3 rounded-lg border border-slate-200 bg-white px-4 py-4">
-              <PartnerEditor
-                headline={latest.headline ?? ""}
-                bodyCopy={latest.bodyCopy}
-                disclosure={latest.disclosure ?? ""}
-              />
-              <button
-                type="submit"
-                className="w-full rounded-md bg-slate-900 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-slate-800"
-              >
-                Send back for review
-              </button>
-              <p className="text-center text-[11px] leading-snug text-slate-400">
-                The same checks run again as soon as you send, so this page will show straight away whether
-                anything on the list is still outstanding.
-              </p>
-            </form>
-          ) : (
-            <div className="rounded-lg border border-slate-200 bg-white px-4 py-4">
-              {latest.headline ? <p className="text-sm font-medium text-slate-900">{latest.headline}</p> : null}
-              <p className="mt-1 whitespace-pre-wrap text-sm leading-relaxed text-slate-700">{latest.bodyCopy}</p>
-              {latest.disclosure ? (
-                <p className="mt-3 whitespace-pre-wrap border-t border-slate-100 pt-3 text-xs leading-relaxed text-slate-500">
-                  {latest.disclosure}
-                </p>
-              ) : null}
-            </div>
-          )}
-          {/* General conversation lives here, beside the editor: it fills the
-              column the sticky form leaves empty, and keeps "I have a question"
-              next to the work rather than at the bottom of the checklist. */}
+          {/* The conversation closes the checklist rather than sitting in the
+              editor pane. In the editor pane it fell below that pane's own fold —
+              invisible from the opening view — and it forced the editor itself to
+              scroll, which is wrong for the one thing that should always be fully
+              on screen. */}
           <h2 className="mb-2 mt-5 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
             Anything else?
           </h2>
@@ -255,6 +217,44 @@ export default async function PartnerView({ params }: { params: Promise<{ token:
               </button>
             </form>
           </div>
+        </div>
+
+        {/* Right: the ad. This pane does not scroll — it is the one thing that
+            should always be fully on screen. */}
+        <div className="lg:min-h-0">
+          <div>
+          <h2 className="mb-2 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+            {awaitingThem ? "Your ad — edit it here" : "Your ad"}
+          </h2>
+          {awaitingThem ? (
+            <form action={reviseViaLink.bind(null, token)} className="space-y-3 rounded-lg border border-slate-200 bg-white px-4 py-4">
+              <PartnerEditor
+                headline={latest.headline ?? ""}
+                bodyCopy={latest.bodyCopy}
+                disclosure={latest.disclosure ?? ""}
+              />
+              <button
+                type="submit"
+                className="w-full rounded-md bg-slate-900 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-slate-800"
+              >
+                Send back for review
+              </button>
+              <p className="text-center text-[11px] leading-snug text-slate-400">
+                The same checks run again as soon as you send, so this page will show straight away whether
+                anything on the list is still outstanding.
+              </p>
+            </form>
+          ) : (
+            <div className="rounded-lg border border-slate-200 bg-white px-4 py-4">
+              {latest.headline ? <p className="text-sm font-medium text-slate-900">{latest.headline}</p> : null}
+              <p className="mt-1 whitespace-pre-wrap text-sm leading-relaxed text-slate-700">{latest.bodyCopy}</p>
+              {latest.disclosure ? (
+                <p className="mt-3 whitespace-pre-wrap border-t border-slate-100 pt-3 text-xs leading-relaxed text-slate-500">
+                  {latest.disclosure}
+                </p>
+              ) : null}
+            </div>
+          )}
           </div>
         </div>
       </div>
