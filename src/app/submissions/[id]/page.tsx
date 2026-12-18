@@ -2,46 +2,33 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
-import { Badge, Button, Card, CardHeader, Field, RiskBar, inputClass } from "@/components/ui";
-import { Explainer } from "@/components/Explainer";
+import { Badge, Button, Field, inputClass } from "@/components/ui";
 import { Tooltip } from "@/components/Tooltip";
 import { DiffBadge, FieldDiff } from "@/components/Diff";
+import { FindingRow } from "@/components/Finding";
+import { versionDelta } from "@/lib/versionDelta";
 import {
   CHANNEL_LABEL,
-  PRIORITY_LABEL,
   PRODUCT_LABEL,
-  SEVERITY_CLASS,
-  SOURCE_LABEL,
   STATUS_CLASS,
   STATUS_LABEL,
   isOverdue,
   relativeTime,
 } from "@/lib/format";
 import { SEVERITY_ORDER } from "@/lib/rules";
-import {
-  addComment,
-  addFinding,
-  claimSubmission,
-  decide,
-  rescreen,
-  reviseCreative,
-  setFindingStatus,
-} from "@/lib/actions";
+import { addComment, addFinding, claimSubmission, decide, rescreen, reviseCreative } from "@/lib/actions";
 
 export const dynamic = "force-dynamic";
 
 /**
  * Submission detail, modelled on a pull request.
  *
- * The first version of this page led with the automated findings, which put
- * the machine's opinion in front of the thing being reviewed — you read the
- * verdict before the evidence. Reordered: the creative comes first, then the
- * screen, then the findings on it.
- *
- * Versions work like commits on a PR. Each one is an immutable snapshot, each
- * carries its own findings and its own review decision, and selecting one shows
- * the state of the review *at that point*. A revision diffs against the version
- * before it, so re-reviewing costs only the change rather than a full re-read.
+ * Layout notes, after a round of "too much text, too crowded":
+ *  - findings collapse to one scannable line each
+ *  - the per-page explainer is a single line that opens on demand
+ *  - metadata is a quiet inline strip rather than a sidebar card
+ *  - sections are separated by whitespace and a small heading, not by boxes
+ *    inside boxes
  */
 export default async function SubmissionDetail({
   params,
@@ -71,7 +58,7 @@ export default async function SubmissionDetail({
         },
       },
       comments: { include: { author: true }, orderBy: { createdAt: "asc" } },
-      auditEvents: { include: { actor: true }, orderBy: { createdAt: "desc" } },
+      auditEvents: { include: { actor: true }, orderBy: { createdAt: "desc" }, take: 20 },
     },
   });
   if (!submission) notFound();
@@ -79,8 +66,7 @@ export default async function SubmissionDetail({
 
   const versions = submission.versions;
   const latest = versions[versions.length - 1];
-  const selectedNo = vParam ? Number(vParam) : latest.versionNo;
-  const selected = versions.find((v) => v.versionNo === selectedNo) ?? latest;
+  const selected = versions.find((v) => v.versionNo === Number(vParam)) ?? latest;
   const previous = versions.find((v) => v.versionNo === selected.versionNo - 1) ?? null;
   const isLatest = selected.versionNo === latest.versionNo;
 
@@ -88,522 +74,489 @@ export default async function SubmissionDetail({
     (a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity],
   );
   const openBlockers = findings.filter((f) => f.severity === "BLOCKER" && f.status === "OPEN");
+  const delta = versionDelta(previous, selected);
   const visibleComments = submission.comments.filter((c) => isStaff || !c.internal);
   const overdue = isOverdue(submission.dueAt, submission.status);
   const mine = submission.assignedToId === me.id;
+  const review = selected.reviews[0];
 
   return (
-    <div className="space-y-5">
-      {/* ---------- Header ---------- */}
+    <div className="mx-auto max-w-5xl space-y-6">
+      {/* ── Header ───────────────────────────────────────────── */}
       <div>
-        <Link href={isStaff ? "/queue" : "/submissions"} className="text-xs text-slate-500 hover:underline">
+        <Link href={isStaff ? "/queue" : "/submissions"} className="text-xs text-slate-400 hover:text-slate-700">
           ← Back
         </Link>
-        <div className="mt-2 flex flex-wrap items-start justify-between gap-3">
-          <div>
+
+        <div className="mt-2.5 flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-xl font-semibold text-slate-900">{submission.reference}</h1>
+              <span className="font-mono text-xs text-slate-400">{submission.reference}</span>
               <Badge className={STATUS_CLASS[submission.status]}>{STATUS_LABEL[submission.status]}</Badge>
               {submission.priority === 1 ? (
                 <Badge className="bg-rose-50 text-rose-700 ring-rose-200">Expedite</Badge>
               ) : null}
               {overdue ? <Badge className="bg-rose-600 text-white ring-rose-600">Overdue</Badge> : null}
             </div>
-            <p className="mt-1 text-sm text-slate-600">{submission.title}</p>
-            <p className="mt-1 text-xs text-slate-500">
-              {submission.partner.name} · {PRODUCT_LABEL[submission.productType]} ·{" "}
-              {CHANNEL_LABEL[submission.channel]} · {PRIORITY_LABEL[submission.priority]} · opened{" "}
-              {relativeTime(submission.createdAt)} by {submission.submittedBy.name ?? submission.submittedBy.email}
-            </p>
+            <h1 className="mt-1 text-lg font-semibold leading-snug text-slate-900">{submission.title}</h1>
           </div>
 
           {isStaff ? (
-            <div className="flex items-center gap-2">
+            <div className="flex shrink-0 items-center gap-1.5">
               {!mine ? (
                 <Tooltip
                   align="right"
                   content={
                     <p className="text-[11px] leading-snug text-slate-600">
-                      Assigns this submission to you and starts the clock on your review. Currently{" "}
+                      Puts this in your name and starts your review clock.{" "}
                       {submission.assignedTo
-                        ? `assigned to ${submission.assignedTo.name ?? submission.assignedTo.email}`
-                        : "unassigned"}
-                      .
+                        ? `Currently with ${submission.assignedTo.name ?? submission.assignedTo.email}.`
+                        : "Currently unassigned."}
                     </p>
                   }
                 >
                   <form action={claimSubmission.bind(null, submission.id)}>
-                    <Button type="submit" variant="secondary">Assign to me</Button>
+                    <Button type="submit" variant="secondary" className="!py-1 !text-xs">Assign to me</Button>
                   </form>
                 </Tooltip>
-              ) : (
-                <Badge className="bg-emerald-50 text-emerald-700 ring-emerald-200">Assigned to you</Badge>
-              )}
+              ) : null}
               <Tooltip
                 align="right"
                 content={
                   <p className="text-[11px] leading-snug text-slate-600">
-                    Runs the 20 published rules and the AI screen against v{selected.versionNo} again. Use it after
-                    a rule changes. Findings you raised or dismissed are kept; only machine findings are replaced.
+                    Re-runs the 20 rules and the AI screen on v{selected.versionNo}. Useful after a rule changes.
+                    Findings you accepted or dismissed are kept.
                   </p>
                 }
               >
                 <form action={rescreen.bind(null, submission.id)}>
-                  <Button type="submit" variant="secondary">Re-run screen</Button>
+                  <Button type="submit" variant="secondary" className="!py-1 !text-xs">Re-run screen</Button>
                 </form>
               </Tooltip>
             </div>
           ) : null}
         </div>
+
+        {/* Quiet metadata strip instead of a sidebar card */}
+        <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500">
+          <span>{submission.partner.name}</span>
+          <Dot />
+          <span>{PRODUCT_LABEL[submission.productType]}</span>
+          <Dot />
+          <span>{CHANNEL_LABEL[submission.channel]}</span>
+          <Dot />
+          <span>
+            {mine ? (
+              <span className="text-emerald-600">Assigned to you</span>
+            ) : submission.assignedTo ? (
+              submission.assignedTo.name ?? submission.assignedTo.email
+            ) : (
+              <span className="text-slate-400">Unassigned</span>
+            )}
+          </span>
+          <Dot />
+          <span className={overdue ? "font-medium text-rose-600" : ""}>Due {relativeTime(submission.dueAt)}</span>
+          {isStaff ? (
+            <>
+              <Dot />
+              <span>Partner trust {submission.partner.trustScore}/100</span>
+            </>
+          ) : null}
+        </div>
       </div>
 
-      {isStaff ? (
-        <Explainer title="How to review this">
-          Read the creative first, then the findings on it. <span className="font-medium">Rule</span> findings are
-          objective &mdash; a required disclosure is present or it is not &mdash; and each cites the regulation
-          behind it. <span className="font-medium">AI</span> findings are judgment calls about the impression the
-          ad leaves. Accept what you agree with, dismiss false positives (that is recorded, and it is how bad rules
-          get found), add anything both screens missed, then decide.{" "}
-          <span className="font-medium">You cannot approve while a BLOCKER is open.</span> Each version below is a
-          separate snapshot with its own findings and its own decision, like commits on a pull request.
-        </Explainer>
-      ) : (
-        <Explainer title="What happens now">
-          Your creative was screened the moment you submitted it. Each finding cites the rule it comes from and
-          suggests a concrete change. Once a reviewer requests changes you can submit a revision, which creates a
-          new version &mdash; only what you changed gets highlighted for them, so re-review is quick. You can also
-          test copy before submitting with <span className="font-medium">Pre-check</span>.
-        </Explainer>
-      )}
-
-      {/* ---------- Version tabs ---------- */}
-      <div className="flex flex-wrap items-center gap-1 border-b border-slate-200 pb-0">
-        <span className="mr-1 text-[11px] font-medium uppercase tracking-wide text-slate-500">Versions</span>
+      {/* ── Versions ─────────────────────────────────────────── */}
+      <div className="flex flex-wrap items-center gap-1 border-b border-slate-200">
         {versions.map((v) => {
-          const blockers = v.findings.filter((f) => f.severity === "BLOCKER").length;
-          const decision = v.reviews[0]?.decision;
+          const b = v.findings.filter((f) => f.severity === "BLOCKER" && f.status !== "DISMISSED").length;
+          const d = v.reviews[0]?.decision;
           const active = v.versionNo === selected.versionNo;
           return (
             <Link
               key={v.id}
               href={`/submissions/${submission.id}?v=${v.versionNo}`}
-              className={`-mb-px flex items-center gap-1.5 border-b-2 px-3 py-1.5 text-xs font-medium transition ${
+              className={`-mb-px flex items-center gap-1.5 border-b-2 px-2.5 py-1.5 text-xs transition ${
                 active
-                  ? "border-slate-900 text-slate-900"
-                  : "border-transparent text-slate-500 hover:border-slate-300 hover:text-slate-800"
+                  ? "border-slate-900 font-medium text-slate-900"
+                  : "border-transparent text-slate-400 hover:border-slate-300 hover:text-slate-700"
               }`}
             >
               v{v.versionNo}
-              {blockers > 0 ? (
-                <span className="rounded bg-rose-600 px-1 text-[10px] font-bold text-white">{blockers}</span>
-              ) : v.findings.length === 0 ? (
-                <span className="text-[10px] text-emerald-600">clean</span>
+              {b > 0 ? (
+                <span className="rounded bg-rose-600 px-1 text-[10px] font-bold text-white">{b}</span>
               ) : null}
-              {decision ? (
+              {d ? (
                 <span
-                  className={`text-[10px] ${
-                    decision === "APPROVE"
-                      ? "text-emerald-600"
-                      : decision === "REJECT"
-                        ? "text-rose-600"
-                        : "text-amber-600"
-                  }`}
+                  className={
+                    d === "APPROVE" ? "text-emerald-600" : d === "REJECT" ? "text-rose-600" : "text-amber-600"
+                  }
                 >
-                  {decision === "APPROVE" ? "approved" : decision === "REJECT" ? "rejected" : "changes"}
+                  ●
                 </span>
               ) : null}
             </Link>
           );
         })}
-        <span className="ml-auto text-[11px] text-slate-400">
-          {isLatest ? "Viewing the current version" : `Viewing an earlier version · v${latest.versionNo} is current`}
-        </span>
+        {!isLatest ? (
+          <Link
+            href={`/submissions/${submission.id}`}
+            className="ml-auto pb-1.5 text-[11px] text-amber-700 hover:underline"
+          >
+            Viewing v{selected.versionNo} — jump to current ›
+          </Link>
+        ) : null}
       </div>
 
-      <div className="grid gap-5 lg:grid-cols-[1fr_340px]">
-        <div className="space-y-5">
-          {/* ---------- 1. The creative itself, first ---------- */}
-          <Card>
-            <CardHeader
-              title={`Creative — v${selected.versionNo}`}
-              subtitle={
-                previous
-                  ? selected.changeNote
-                    ? `Partner's note: ${selected.changeNote}`
-                    : `Changes from v${previous.versionNo} are highlighted`
-                  : "Original submission"
-              }
-              action={<span className="text-[11px] text-slate-400">{relativeTime(selected.createdAt)}</span>}
-            />
-            <dl className="divide-y divide-slate-100 text-sm">
-              {selected.headline || previous?.headline ? (
-                <div className="px-5 py-3">
-                  <dt className="flex items-center justify-between text-[11px] uppercase tracking-wide text-slate-500">
-                    Headline
-                    <DiffBadge before={previous?.headline} after={selected.headline} />
-                  </dt>
-                  <dd className="mt-1 font-medium text-slate-900">
-                    <FieldDiff before={previous?.headline} after={selected.headline} empty="None" />
-                  </dd>
-                </div>
-              ) : null}
-              <div className="px-5 py-3">
-                <dt className="flex items-center justify-between text-[11px] uppercase tracking-wide text-slate-500">
-                  Body copy
-                  <DiffBadge before={previous?.bodyCopy} after={selected.bodyCopy} />
-                </dt>
-                <dd className="mt-1 text-slate-700">
-                  <FieldDiff before={previous?.bodyCopy} after={selected.bodyCopy} />
-                </dd>
-              </div>
-              <div className="px-5 py-3">
-                <dt className="flex items-center justify-between text-[11px] uppercase tracking-wide text-slate-500">
-                  Disclosure
-                  <DiffBadge before={previous?.disclosure} after={selected.disclosure} />
-                </dt>
-                <dd className="mt-1 text-xs text-slate-600">
-                  <FieldDiff before={previous?.disclosure} after={selected.disclosure} />
-                </dd>
-              </div>
-              {selected.landingUrl ? (
-                <div className="px-5 py-3">
-                  <dt className="text-[11px] uppercase tracking-wide text-slate-500">Landing page</dt>
-                  <dd className="mt-1 break-all text-xs text-slate-600">{selected.landingUrl}</dd>
-                </div>
-              ) : null}
-            </dl>
-          </Card>
-
-          {/* ---------- 2. What the screen concluded ---------- */}
-          <Card>
-            <CardHeader
-              title={`Automated screen — v${selected.versionNo}`}
-              subtitle={
-                selected.screenedAt
-                  ? `Ran ${relativeTime(selected.screenedAt)}${selected.aiModel ? ` · ${selected.aiModel}` : ""}`
-                  : "Not yet screened"
-              }
-              action={<RiskBar score={selected.aiRiskScore} />}
-            />
-            <div className="px-5 py-4">
-              {selected.aiSummary ? (
-                <p className="text-sm text-slate-700">{selected.aiSummary}</p>
+      {/* ── What changed since the last version ──────────────── */}
+      {delta ? (
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-2 rounded-lg border border-slate-200 bg-white px-4 py-3">
+          <div>
+            <div className="text-[10px] uppercase tracking-wide text-slate-400">Risk</div>
+            <div className="flex items-baseline gap-1.5">
+              <span className="tnum text-lg font-semibold text-slate-900">{delta.riskAfter ?? "—"}</span>
+              {delta.riskDelta !== null && delta.riskDelta !== 0 ? (
+                <span
+                  className={`tnum text-xs font-medium ${delta.riskDelta < 0 ? "text-emerald-600" : "text-rose-600"}`}
+                >
+                  {delta.riskDelta < 0 ? "−" : "+"}
+                  {Math.abs(delta.riskDelta)}
+                </span>
               ) : (
-                <p className="text-sm text-slate-500">No summary available.</p>
-              )}
-              <div className="mt-3 flex flex-wrap gap-4 text-xs text-slate-500">
-                <span>
-                  <span className="font-medium text-slate-700">{findings.filter((f) => f.source === "RULE").length}</span>{" "}
-                  from rules
-                </span>
-                <span>
-                  <span className="font-medium text-slate-700">{findings.filter((f) => f.source === "AI").length}</span>{" "}
-                  from AI
-                </span>
-                <span>
-                  <span className="font-medium text-slate-700">
-                    {findings.filter((f) => f.source === "REVIEWER").length}
-                  </span>{" "}
-                  from reviewers
-                </span>
-                {selected.aiTokensIn ? (
-                  <span className="text-slate-400">
-                    {selected.aiTokensIn} in / {selected.aiTokensOut} out tokens
-                  </span>
-                ) : null}
-              </div>
-            </div>
-          </Card>
-
-          {/* ---------- 3. Findings on this version ---------- */}
-          <Card>
-            <CardHeader
-              title={`Findings on v${selected.versionNo}`}
-              subtitle={
-                findings.length === 0
-                  ? "No issues identified"
-                  : `${findings.length} total · ${openBlockers.length} open blocker(s)`
-              }
-            />
-            {findings.length === 0 ? (
-              <div className="px-5 py-8 text-center text-sm text-emerald-700">
-                This version passed every applicable check.
-              </div>
-            ) : (
-              <ul className="divide-y divide-slate-100">
-                {findings.map((f) => (
-                  <li key={f.id} className={`px-5 py-4 ${f.status === "DISMISSED" ? "opacity-55" : ""}`}>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <Badge className={`${SEVERITY_CLASS[f.severity]} ring-transparent`}>{f.severity}</Badge>
-                      <Badge
-                        className={
-                          f.source === "AI"
-                            ? "bg-violet-50 text-violet-700 ring-violet-200"
-                            : f.source === "RULE"
-                              ? "bg-sky-50 text-sky-700 ring-sky-200"
-                              : "bg-slate-100 text-slate-700 ring-slate-200"
-                        }
-                      >
-                        {SOURCE_LABEL[f.source]}
-                      </Badge>
-                      <span className="text-sm font-medium text-slate-900">{f.title}</span>
-                      {f.status !== "OPEN" ? (
-                        <Badge
-                          className={
-                            f.status === "DISMISSED"
-                              ? "bg-slate-100 text-slate-600 ring-slate-200"
-                              : f.status === "RESOLVED"
-                                ? "bg-emerald-50 text-emerald-700 ring-emerald-200"
-                                : "bg-sky-50 text-sky-700 ring-sky-200"
-                          }
-                        >
-                          {f.status.toLowerCase()}
-                        </Badge>
-                      ) : null}
-                    </div>
-
-                    {f.rule ? (
-                      <p className="mt-1 font-mono text-[11px] text-slate-500">
-                        {f.rule.code} · {f.rule.citation}
-                      </p>
-                    ) : null}
-
-                    <p className="mt-2 text-sm text-slate-700">{f.detail}</p>
-
-                    {f.excerpt ? (
-                      <blockquote className="mt-2 border-l-2 border-amber-300 bg-amber-50/60 px-3 py-1.5 text-xs text-slate-700">
-                        {f.excerpt}
-                      </blockquote>
-                    ) : null}
-
-                    {f.suggestion ? (
-                      <p className="mt-2 rounded bg-slate-50 px-3 py-1.5 text-xs text-slate-600">
-                        <span className="font-medium text-slate-700">Suggested fix: </span>
-                        {f.suggestion}
-                      </p>
-                    ) : null}
-
-                    {isStaff && isLatest ? (
-                      <div className="mt-3 flex gap-2">
-                        {f.status !== "ACCEPTED" ? (
-                          <form action={setFindingStatus.bind(null, f.id, "ACCEPTED", undefined)}>
-                            <Button type="submit" variant="secondary" className="!px-2 !py-1 !text-xs">
-                              Accept
-                            </Button>
-                          </form>
-                        ) : null}
-                        {f.status !== "DISMISSED" ? (
-                          <form
-                            action={setFindingStatus.bind(
-                              null,
-                              f.id,
-                              "DISMISSED",
-                              "Reviewer judged this a false positive",
-                            )}
-                          >
-                            <Button type="submit" variant="ghost" className="!px-2 !py-1 !text-xs">
-                              Dismiss as false positive
-                            </Button>
-                          </form>
-                        ) : (
-                          <form action={setFindingStatus.bind(null, f.id, "OPEN", undefined)}>
-                            <Button type="submit" variant="ghost" className="!px-2 !py-1 !text-xs">
-                              Reopen
-                            </Button>
-                          </form>
-                        )}
-                      </div>
-                    ) : null}
-                  </li>
-                ))}
-              </ul>
-            )}
-          </Card>
-
-          {/* ---------- 4. Discussion ---------- */}
-          <Card>
-            <CardHeader
-              title="Discussion"
-              subtitle={isStaff ? "Internal notes are hidden from the partner" : undefined}
-            />
-            <div className="divide-y divide-slate-100">
-              {visibleComments.length === 0 ? (
-                <p className="px-5 py-6 text-center text-sm text-slate-500">No comments yet.</p>
-              ) : (
-                visibleComments.map((c) => (
-                  <div key={c.id} className={`px-5 py-3 ${c.internal ? "bg-amber-50/40" : ""}`}>
-                    <div className="flex items-center gap-2 text-xs">
-                      <span className="font-medium text-slate-800">{c.author.name ?? c.author.email}</span>
-                      <span className="text-slate-400">{relativeTime(c.createdAt)}</span>
-                      {c.internal ? (
-                        <Badge className="bg-amber-100 text-amber-800 ring-amber-200">Internal</Badge>
-                      ) : null}
-                    </div>
-                    <p className="mt-1 whitespace-pre-wrap text-sm text-slate-700">{c.body}</p>
-                  </div>
-                ))
+                <span className="text-xs text-slate-400">no change</span>
               )}
             </div>
-            <form
-              action={addComment.bind(null, submission.id)}
-              className="space-y-2 border-t border-slate-200 px-5 py-4"
+          </div>
+
+          <div className="h-8 w-px bg-slate-200" />
+
+          <DeltaStat n={delta.fixed.length} label="fixed" tone="good" items={delta.fixed} />
+          <DeltaStat n={delta.carried.length} label="still open" tone="warn" items={delta.carried} />
+          <DeltaStat n={delta.introduced.length} label="new" tone="bad" items={delta.introduced} />
+
+          <p className="ml-auto max-w-xs text-[11px] leading-snug text-slate-400">
+            Compared with v{previous!.versionNo}. Matched by regulation, so re-worded findings are not counted
+            twice.
+          </p>
+        </div>
+      ) : null}
+
+      {/* ── Creative ─────────────────────────────────────────── */}
+      <Section
+        title={`Creative v${selected.versionNo}`}
+        meta={
+          previous
+            ? selected.changeNote ?? `Changes from v${previous.versionNo} highlighted`
+            : "Original submission"
+        }
+      >
+        <div className="space-y-3.5 text-sm">
+          {selected.headline || previous?.headline ? (
+            <FieldBlock label="Headline" badge={<DiffBadge before={previous?.headline} after={selected.headline} />}>
+              <span className="font-medium text-slate-900">
+                <FieldDiff before={previous?.headline} after={selected.headline} empty="None" />
+              </span>
+            </FieldBlock>
+          ) : null}
+          <FieldBlock label="Body" badge={<DiffBadge before={previous?.bodyCopy} after={selected.bodyCopy} />}>
+            <span className="leading-relaxed text-slate-700">
+              <FieldDiff before={previous?.bodyCopy} after={selected.bodyCopy} />
+            </span>
+          </FieldBlock>
+          <FieldBlock
+            label="Disclosure"
+            badge={<DiffBadge before={previous?.disclosure} after={selected.disclosure} />}
+          >
+            <span className="text-xs leading-relaxed text-slate-600">
+              <FieldDiff before={previous?.disclosure} after={selected.disclosure} />
+            </span>
+          </FieldBlock>
+          {selected.landingUrl ? (
+            <FieldBlock label="Landing page">
+              <span className="break-all text-xs text-slate-500">{selected.landingUrl}</span>
+            </FieldBlock>
+          ) : null}
+        </div>
+      </Section>
+
+      {/* ── Findings ─────────────────────────────────────────── */}
+      <Section
+        title="Findings"
+        meta={
+          findings.length === 0
+            ? "Nothing flagged"
+            : `${findings.length} · ${findings.filter((f) => f.source === "RULE").length} rules, ${findings.filter((f) => f.source === "AI").length} AI${
+                findings.filter((f) => f.source === "REVIEWER").length
+                  ? `, ${findings.filter((f) => f.source === "REVIEWER").length} reviewer`
+                  : ""
+              }`
+        }
+        aside={
+          selected.aiSummary ? (
+            <details className="group/s">
+              <summary className="cursor-pointer list-none text-[11px] text-slate-400 hover:text-slate-700">
+                Screen summary ›
+              </summary>
+              <p className="mt-1.5 max-w-prose text-xs leading-relaxed text-slate-500">{selected.aiSummary}</p>
+            </details>
+          ) : null
+        }
+      >
+        {findings.length === 0 ? (
+          <p className="py-6 text-center text-sm text-emerald-700">This version passed every applicable check.</p>
+        ) : (
+          <div className="-mx-5 border-y border-slate-100">
+            {findings.map((f) => (
+              <FindingRow key={f.id} finding={f} actionable={isStaff && isLatest} />
+            ))}
+          </div>
+        )}
+      </Section>
+
+      {/* ── Decision ─────────────────────────────────────────── */}
+      {review ? (
+        <Section title={`Decision on v${selected.versionNo}`}>
+          <p className="text-sm text-slate-700">
+            <span
+              className={`font-medium ${
+                review.decision === "APPROVE"
+                  ? "text-emerald-700"
+                  : review.decision === "REJECT"
+                    ? "text-rose-700"
+                    : "text-amber-700"
+              }`}
             >
-              <textarea name="body" rows={2} required placeholder="Add a comment…" className={inputClass} />
-              <div className="flex items-center justify-between">
-                {isStaff ? (
-                  <label className="flex items-center gap-1.5 text-xs text-slate-600">
-                    <input type="checkbox" name="internal" className="rounded border-slate-300" />
-                    Internal only
-                  </label>
-                ) : (
-                  <span />
-                )}
-                <Button type="submit" variant="secondary">Comment</Button>
+              {review.decision === "APPROVE"
+                ? "Approved"
+                : review.decision === "REJECT"
+                  ? "Rejected"
+                  : "Changes requested"}
+            </span>{" "}
+            <span className="text-slate-400">
+              by {review.reviewer.name ?? review.reviewer.email} · {relativeTime(review.createdAt)}
+            </span>
+          </p>
+          {review.notes ? <p className="mt-2 text-sm leading-relaxed text-slate-600">{review.notes}</p> : null}
+        </Section>
+      ) : null}
+
+      {isStaff && isLatest ? (
+        <Section title="Your decision">
+          <form action={decide.bind(null, submission.id)} className="space-y-3">
+            {openBlockers.length > 0 ? (
+              <p className="rounded-md bg-rose-50 px-3 py-2 text-xs text-rose-700 ring-1 ring-inset ring-rose-200">
+                {openBlockers.length} open blocker{openBlockers.length > 1 ? "s" : ""} — approval is disabled until
+                each is dismissed with a reason, or you request changes.
+              </p>
+            ) : null}
+            <textarea
+              name="notes"
+              rows={3}
+              className={inputClass}
+              placeholder="Notes to the partner — what needs to change, and why."
+            />
+            <div className="flex flex-wrap gap-2">
+              <Button
+                type="submit"
+                name="decision"
+                value="APPROVE"
+                disabled={openBlockers.length > 0}
+                className="!bg-emerald-600 hover:!bg-emerald-500"
+              >
+                Approve
+              </Button>
+              <Button type="submit" name="decision" value="REQUEST_CHANGES" variant="secondary">
+                Request changes
+              </Button>
+              <Button type="submit" name="decision" value="REJECT" variant="danger">
+                Reject
+              </Button>
+            </div>
+          </form>
+
+          <details className="mt-3 border-t border-slate-100 pt-3">
+            <summary className="cursor-pointer list-none text-xs text-slate-400 hover:text-slate-700">
+              Raise a finding the screens missed ›
+            </summary>
+            <form action={addFinding.bind(null, submission.id)} className="mt-3 grid gap-2.5 sm:grid-cols-2">
+              <Field label="Title" required>
+                <input name="title" required className={inputClass} placeholder="Claim needs substantiation" />
+              </Field>
+              <Field label="Severity">
+                <select name="severity" defaultValue="MEDIUM" className={inputClass}>
+                  {["BLOCKER", "HIGH", "MEDIUM", "LOW", "INFO"].map((s) => (
+                    <option key={s} value={s}>{s}</option>
+                  ))}
+                </select>
+              </Field>
+              <Field label="Detail">
+                <textarea name="detail" rows={2} className={inputClass} />
+              </Field>
+              <Field label="Suggested fix">
+                <textarea name="suggestion" rows={2} className={inputClass} />
+              </Field>
+              <div className="sm:col-span-2">
+                <Button type="submit" variant="secondary">Add finding</Button>
               </div>
             </form>
-          </Card>
-        </div>
+          </details>
+        </Section>
+      ) : null}
 
-        {/* ---------- Sidebar ---------- */}
-        <div className="space-y-5">
-          {!isLatest ? (
-            <Card className="border-amber-300 bg-amber-50/60 px-4 py-3">
-              <p className="text-xs text-amber-900">
-                You are viewing v{selected.versionNo}, which is historical. Decisions and finding actions apply to
-                the current version only.{" "}
-                <Link href={`/submissions/${submission.id}`} className="font-medium underline underline-offset-2">
-                  Go to v{latest.versionNo}
-                </Link>
-              </p>
-            </Card>
-          ) : null}
+      {!isStaff && isLatest && ["CHANGES_REQUESTED", "REJECTED"].includes(submission.status) ? (
+        <Section title="Submit a revision" meta={`Creates v${latest.versionNo + 1}`}>
+          <form action={reviseCreative.bind(null, submission.id)} className="space-y-2.5">
+            <Field label="Headline">
+              <input name="headline" defaultValue={latest.headline ?? ""} className={inputClass} />
+            </Field>
+            <Field label="Body copy" required>
+              <textarea name="bodyCopy" rows={5} required defaultValue={latest.bodyCopy} className={inputClass} />
+            </Field>
+            <Field label="Disclosure">
+              <textarea name="disclosure" rows={4} defaultValue={latest.disclosure ?? ""} className={inputClass} />
+            </Field>
+            <Field label="What changed">
+              <input name="changeNote" className={inputClass} placeholder="Added APR and repayment terms" />
+            </Field>
+            <Button type="submit">Resubmit for review</Button>
+          </form>
+        </Section>
+      ) : null}
 
-          {isStaff && isLatest ? (
-            <Card>
-              <CardHeader title="Decision" subtitle={`Applies to v${latest.versionNo}`} />
-              <form action={decide.bind(null, submission.id)} className="space-y-3 px-5 py-4">
-                {openBlockers.length > 0 ? (
-                  <p className="rounded-md bg-rose-50 px-3 py-2 text-xs text-rose-700 ring-1 ring-inset ring-rose-200">
-                    {openBlockers.length} open blocker{openBlockers.length > 1 ? "s" : ""}. Approval is disabled
-                    until each is dismissed with a reason, or you request changes.
-                  </p>
-                ) : null}
-                <Field label="Notes to the partner">
-                  <textarea
-                    name="notes"
-                    rows={3}
-                    className={inputClass}
-                    placeholder="What needs to change, and why."
-                  />
-                </Field>
-                <div className="grid gap-2">
-                  <Button
-                    type="submit"
-                    name="decision"
-                    value="APPROVE"
-                    disabled={openBlockers.length > 0}
-                    className="w-full !bg-emerald-600 hover:!bg-emerald-500"
-                  >
-                    Approve
-                  </Button>
-                  <Button type="submit" name="decision" value="REQUEST_CHANGES" variant="secondary" className="w-full">
-                    Request changes
-                  </Button>
-                  <Button type="submit" name="decision" value="REJECT" variant="danger" className="w-full">
-                    Reject
-                  </Button>
+      {/* ── Discussion ───────────────────────────────────────── */}
+      <Section title="Discussion" meta={isStaff ? "Internal notes are hidden from the partner" : undefined}>
+        {visibleComments.length === 0 ? (
+          <p className="py-2 text-sm text-slate-400">No comments yet.</p>
+        ) : (
+          <ul className="space-y-3">
+            {visibleComments.map((c) => (
+              <li key={c.id} className={c.internal ? "rounded bg-amber-50/60 px-3 py-2" : ""}>
+                <div className="flex items-center gap-2 text-xs">
+                  <span className="font-medium text-slate-700">{c.author.name ?? c.author.email}</span>
+                  <span className="text-slate-400">{relativeTime(c.createdAt)}</span>
+                  {c.internal ? <span className="text-[10px] uppercase text-amber-700">internal</span> : null}
                 </div>
-              </form>
-            </Card>
-          ) : null}
+                <p className="mt-0.5 whitespace-pre-wrap text-sm leading-relaxed text-slate-600">{c.body}</p>
+              </li>
+            ))}
+          </ul>
+        )}
+        <form action={addComment.bind(null, submission.id)} className="mt-3 space-y-2 border-t border-slate-100 pt-3">
+          <textarea name="body" rows={2} required placeholder="Add a comment…" className={inputClass} />
+          <div className="flex items-center justify-between">
+            {isStaff ? (
+              <label className="flex items-center gap-1.5 text-xs text-slate-500">
+                <input type="checkbox" name="internal" className="rounded border-slate-300" />
+                Internal only
+              </label>
+            ) : (
+              <span />
+            )}
+            <Button type="submit" variant="secondary" className="!py-1 !text-xs">Comment</Button>
+          </div>
+        </form>
+      </Section>
 
-          {isStaff && isLatest ? (
-            <Card>
-              <CardHeader title="Raise a finding" subtitle="Something the screens missed" />
-              <form action={addFinding.bind(null, submission.id)} className="space-y-2.5 px-5 py-4">
-                <Field label="Title" required>
-                  <input name="title" required className={inputClass} placeholder="e.g. Claim needs substantiation" />
-                </Field>
-                <Field label="Severity">
-                  <select name="severity" defaultValue="MEDIUM" className={inputClass}>
-                    {["BLOCKER", "HIGH", "MEDIUM", "LOW", "INFO"].map((s) => (
-                      <option key={s} value={s}>{s}</option>
-                    ))}
-                  </select>
-                </Field>
-                <Field label="Detail">
-                  <textarea name="detail" rows={2} className={inputClass} />
-                </Field>
-                <Field label="Suggested fix">
-                  <textarea name="suggestion" rows={2} className={inputClass} />
-                </Field>
-                <Button type="submit" variant="secondary" className="w-full">Add finding</Button>
-              </form>
-            </Card>
-          ) : null}
-
-          {!isStaff && isLatest && ["CHANGES_REQUESTED", "REJECTED"].includes(submission.status) ? (
-            <Card>
-              <CardHeader title="Submit a revision" subtitle={`Creates v${latest.versionNo + 1}`} />
-              <form action={reviseCreative.bind(null, submission.id)} className="space-y-2.5 px-5 py-4">
-                <Field label="Headline">
-                  <input name="headline" defaultValue={latest.headline ?? ""} className={inputClass} />
-                </Field>
-                <Field label="Body copy" required>
-                  <textarea name="bodyCopy" rows={5} required defaultValue={latest.bodyCopy} className={inputClass} />
-                </Field>
-                <Field label="Disclosure">
-                  <textarea name="disclosure" rows={4} defaultValue={latest.disclosure ?? ""} className={inputClass} />
-                </Field>
-                <Field label="What changed">
-                  <input name="changeNote" className={inputClass} placeholder="Added APR and repayment terms" />
-                </Field>
-                <Button type="submit" className="w-full">Resubmit for review</Button>
-              </form>
-            </Card>
-          ) : null}
-
-          {isStaff ? (
-            <Card>
-              <CardHeader title="Details" />
-              <dl className="space-y-1.5 px-5 py-4 text-xs">
-                <Row label="Owner" value={submission.assignedTo?.name ?? "Unassigned"} />
-                <Row label="Due" value={relativeTime(submission.dueAt)} tone={overdue ? "bad" : undefined} />
-                <Row label="First human touch" value={relativeTime(submission.firstTouchAt)} />
-                <Row label="Partner trust" value={`${submission.partner.trustScore}/100`} />
-                <Row label="Versions" value={String(versions.length)} />
-              </dl>
-            </Card>
-          ) : null}
-
-          <Card>
-            <CardHeader title="History" subtitle="Append-only" />
-            <ul className="max-h-96 divide-y divide-slate-100 overflow-y-auto">
-              {submission.auditEvents.map((e) => (
-                <li key={e.id} className="px-5 py-2 text-xs">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-medium text-slate-700">
-                      {e.action.replace(/_/g, " ").toLowerCase()}
-                    </span>
-                    <span className="shrink-0 text-slate-400">{relativeTime(e.createdAt)}</span>
-                  </div>
-                  <p className="mt-0.5 text-slate-600">{e.summary}</p>
-                  {e.actor ? <p className="text-slate-400">{e.actor.name ?? e.actor.email}</p> : null}
-                </li>
-              ))}
-            </ul>
-          </Card>
-        </div>
-      </div>
+      {/* ── History ──────────────────────────────────────────── */}
+      <details className="rounded-lg border border-slate-200 bg-white">
+        <summary className="cursor-pointer list-none px-5 py-3 text-xs font-medium text-slate-600 hover:bg-slate-50">
+          History — {submission.auditEvents.length} events ›
+        </summary>
+        <ul className="border-t border-slate-100 px-5 py-2">
+          {submission.auditEvents.map((e) => (
+            <li key={e.id} className="flex items-baseline gap-2.5 py-1 text-xs">
+              <span className="w-32 shrink-0 text-slate-400">{relativeTime(e.createdAt)}</span>
+              <span className="min-w-0 flex-1 text-slate-600">{e.summary}</span>
+              <span className="shrink-0 text-slate-400">{e.actor?.name ?? ""}</span>
+            </li>
+          ))}
+        </ul>
+      </details>
     </div>
   );
 }
 
-function Row({ label, value, tone }: { label: string; value: string; tone?: "bad" }) {
+function Dot() {
+  return <span className="text-slate-300">·</span>;
+}
+
+function Section({
+  title,
+  meta,
+  aside,
+  children,
+}: {
+  title: string;
+  meta?: string;
+  aside?: React.ReactNode;
+  children: React.ReactNode;
+}) {
   return (
-    <div className="flex justify-between gap-3">
-      <dt className="text-slate-500">{label}</dt>
-      <dd className={tone === "bad" ? "font-medium text-rose-600" : "text-slate-800"}>{value}</dd>
+    <section className="rounded-lg border border-slate-200 bg-white px-5 py-4">
+      <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+        <div className="flex items-baseline gap-2.5">
+          <h2 className="text-xs font-semibold uppercase tracking-wide text-slate-500">{title}</h2>
+          {meta ? <span className="text-[11px] text-slate-400">{meta}</span> : null}
+        </div>
+        {aside}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+function FieldBlock({
+  label,
+  badge,
+  children,
+}: {
+  label: string;
+  badge?: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  return (
+    <div>
+      <div className="mb-0.5 flex items-center justify-between">
+        <span className="text-[10px] uppercase tracking-wide text-slate-400">{label}</span>
+        {badge}
+      </div>
+      <div>{children}</div>
     </div>
+  );
+}
+
+function DeltaStat({
+  n,
+  label,
+  tone,
+  items,
+}: {
+  n: number;
+  label: string;
+  tone: "good" | "warn" | "bad";
+  items: { title: string }[];
+}) {
+  const colour =
+    n === 0 ? "text-slate-300" : tone === "good" ? "text-emerald-600" : tone === "warn" ? "text-amber-600" : "text-rose-600";
+  const body = (
+    <div>
+      <div className="text-[10px] uppercase tracking-wide text-slate-400">{label}</div>
+      <div className={`tnum text-lg font-semibold ${colour}`}>{n}</div>
+    </div>
+  );
+  if (n === 0) return body;
+  return (
+    <Tooltip
+      content={
+        <ul className="space-y-1">
+          {items.slice(0, 6).map((f, i) => (
+            <li key={i} className="text-[11px] leading-snug text-slate-600">
+              {f.title}
+            </li>
+          ))}
+        </ul>
+      }
+    >
+      {body}
+    </Tooltip>
   );
 }
