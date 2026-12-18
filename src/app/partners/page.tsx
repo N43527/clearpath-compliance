@@ -61,12 +61,21 @@ export default async function Partners() {
             0,
           );
           const perAd = total ? findingCount / total : 0;
+          const decided = p.submissions.filter((s) => ["APPROVED", "REJECTED"].includes(s.status));
+          const approved = decided.filter((s) => s.status === "APPROVED").length;
+          const avgVersions = total
+            ? p.submissions.reduce((n, s) => n + s.versions.length, 0) / total
+            : 0;
           const last = p.submissions.reduce<Date | null>(
             (acc, s) => (!acc || s.createdAt > acc ? s.createdAt : acc),
             null,
           );
           const tone =
             p.trustScore >= 70 ? "bg-emerald-500" : p.trustScore >= 40 ? "bg-amber-400" : "bg-rose-500";
+          // Below about five pieces of evidence the score is shrunk hard
+          // toward neutral, so say so rather than presenting a confident
+          // number built on one decision.
+          const thin = total < 5;
 
           return (
             <li key={p.id} className="rounded-lg border border-slate-200 bg-white px-5 py-4">
@@ -75,20 +84,52 @@ export default async function Partners() {
                   <h2 className="text-sm font-semibold text-slate-900">{p.name}</h2>
                   <p className="mt-0.5 text-[11px] text-slate-500">
                     {total} ad{total === 1 ? "" : "s"} submitted
-                    {total ? ` · ${perAd.toFixed(1)} findings per ad` : ""}
-                    {last ? ` · last ${relativeTime(last)}` : " · nothing yet"}
+                    {last ? ` · last one ${relativeTime(last)}` : " · nothing yet"}
                   </p>
                   <div className="mt-2 flex items-center gap-2">
                     <div className="h-1.5 w-24 overflow-hidden rounded-full bg-slate-100">
                       <div className={`h-full rounded-full ${tone}`} style={{ width: `${p.trustScore}%` }} />
                     </div>
                     <span className="tnum text-[11px] text-slate-500">trust {p.trustScore}/100</span>
+                    {thin ? (
+                      <span
+                        className="text-[10px] text-slate-400"
+                        title="Scores are pulled toward 50 until there is enough history to justify a confident number."
+                      >
+                        thin history
+                      </span>
+                    ) : null}
                     <Link
-                      href={`/queue?stage=done&partner=${p.id}`}
+                      href={`/queue?partner=${p.id}`}
                       className="text-[11px] text-slate-400 underline underline-offset-2 hover:text-slate-800"
                     >
                       see their ads
                     </Link>
+                  </div>
+
+                  {/* The inputs, not just the output. A trust number a manager
+                      cannot interrogate is a number they will not act on. */}
+                  <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-slate-500">
+                    <span>
+                      <span className={perAd >= 5 ? "font-medium text-rose-600" : "font-medium text-slate-700"}>
+                        {perAd.toFixed(1)}
+                      </span>{" "}
+                      findings per ad
+                    </span>
+                    <span>
+                      <span
+                        className={avgVersions >= 2 ? "font-medium text-amber-700" : "font-medium text-slate-700"}
+                      >
+                        {avgVersions.toFixed(1)}
+                      </span>{" "}
+                      versions per ad
+                    </span>
+                    <span>
+                      <span className="font-medium text-slate-700">
+                        {decided.length ? `${approved}/${decided.length}` : "—"}
+                      </span>{" "}
+                      approved
+                    </span>
                   </div>
                 </div>
 

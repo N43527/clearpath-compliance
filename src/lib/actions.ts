@@ -327,12 +327,25 @@ export async function rescreen(submissionId: string) {
 }
 
 /**
- * Partner trust score, recomputed from outcomes.
+ * Partner trust score.
  *
- * Why it exists: the throughput problem is not uniform. A partner whose last
- * twenty submissions were clean does not need the same scrutiny as one who
- * ships guaranteed-approval copy. The score is the input to that triage, and it
- * is derived from history rather than set by hand so nobody has to maintain it.
+ * The first version divided approvals by rejections over the last twenty
+ * decided submissions. One approval therefore produced a score of 100, and the
+ * partner with the worst findings-per-ad in the product sat at the top of the
+ * list — two quality signals on the same row flatly contradicting each other,
+ * which makes both useless.
+ *
+ * Three things actually distinguish a partner worth trusting:
+ *
+ *   outcomes   — what share of decided work was approved rather than rejected
+ *   cleanliness— how many findings their ads carry, since that is reviewer
+ *                time spent whether or not the ad is eventually approved
+ *   rework     — how many revisions it takes, which is the round-trip cost
+ *
+ * And all three are shrunk toward neutral while the sample is small. A score
+ * of 100 off a single approval is not confidence, it is noise with a decimal
+ * point: `confidence = n / (n + 5)` means a partner needs roughly five pieces
+ * of evidence before the number carries its full weight.
  */
 async function updateTrustScore(submissionId: string) {
   const sub = await prisma.submission.findUnique({
@@ -341,20 +354,46 @@ async function updateTrustScore(submissionId: string) {
   });
   if (!sub) return;
 
-  const recent = await prisma.submission.findMany({
-    where: { partnerId: sub.partnerId, status: { in: ["APPROVED", "REJECTED", "CHANGES_REQUESTED"] } },
+  const history = await prisma.submission.findMany({
+    where: { partnerId: sub.partnerId },
     orderBy: { updatedAt: "desc" },
-    take: 20,
-    select: { status: true },
+    take: 30,
+    select: {
+      status: true,
+      versions: { select: { findings: { where: { status: { not: "DISMISSED" } }, select: { severity: true } } } },
+    },
   });
-  if (recent.length === 0) return;
+  if (history.length === 0) return;
 
-  const approved = recent.filter((r) => r.status === "APPROVED").length;
-  const rejected = recent.filter((r) => r.status === "REJECTED").length;
-  // Approvals earn trust slowly; rejections cost it quickly. Asymmetric on
-  // purpose — a compliance failure is more informative than a success.
-  const raw = (approved * 5 - rejected * 12) / recent.length;
-  const score = Math.max(0, Math.min(100, Math.round(50 + raw * 10)));
+  const decided = history.filter((h) => ["APPROVED", "REJECTED"].includes(h.status));
+  const approved = decided.filter((h) => h.status === "APPROVED").length;
+  const rejected = decided.length - approved;
+
+  // Outcomes: −1 (all rejected) to +1 (all approved).
+  const outcomeSignal = decided.length ? (approved - rejected) / decided.length : 0;
+
+  // Cleanliness: findings per ad, where two or fewer is good and six or more
+  // is bad. Blockers count double — they are the ones that cannot ship.
+  const totalFindings = history.reduce(
+    (n, h) =>
+      n +
+      h.versions.reduce(
+        (m, v) => m + v.findings.reduce((k, f) => k + (f.severity === "BLOCKER" ? 2 : 1), 0),
+        0,
+      ),
+    0,
+  );
+  const perAd = totalFindings / history.length;
+  const cleanSignal = Math.max(-1, Math.min(1, (3 - perAd) / 3));
+
+  // Rework: one version is ideal, three or more is a partner who is not
+  // reading the feedback.
+  const avgVersions = history.reduce((n, h) => n + h.versions.length, 0) / history.length;
+  const reworkSignal = Math.max(-1, Math.min(1, (2 - avgVersions) / 1.5));
+
+  const signal = 0.45 * outcomeSignal + 0.35 * cleanSignal + 0.2 * reworkSignal;
+  const confidence = history.length / (history.length + 5);
+  const score = Math.max(0, Math.min(100, Math.round(50 + 50 * signal * confidence)));
 
   await prisma.partner.update({ where: { id: sub.partnerId }, data: { trustScore: score } });
 }
