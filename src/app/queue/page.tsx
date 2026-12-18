@@ -383,7 +383,14 @@ export default async function Queue({
                                     </li>
                                   ))}
                                   {findings.length > 4 ? (
-                                    <li className="text-[10px] text-slate-400">+{findings.length - 4} more</li>
+                                    <li>
+                                      <Link
+                                        href={`/submissions/${s.id}`}
+                                        className="text-[10px] font-medium text-slate-500 underline underline-offset-2 hover:text-slate-900"
+                                      >
+                                        +{findings.length - 4} more — open the submission
+                                      </Link>
+                                    </li>
                                   ) : null}
                                 </ul>
                               </>
