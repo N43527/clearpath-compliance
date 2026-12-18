@@ -248,21 +248,25 @@ export function IntakeForm({ token }: { token: string }) {
           >
             <p className="text-xs font-semibold text-slate-800">
               {stale
-                ? "You have edited since this check"
+                ? "May be out of date — you have edited since"
                 : result.findings.length === 0
                   ? "Nothing flagged — good to send"
                   : `${result.findings.length} ${result.findings.length === 1 ? "issue" : "issues"}${
                       blockers ? `, ${blockers} that would block it` : ""
                     }`}
             </p>
-            {stale ? (
-              <p className="mt-0.5 text-[11px] text-slate-500">Run it again to see where you are.</p>
-            ) : (
+            {/* Kept visible while editing: hiding the list on the first
+                keystroke removes the instructions at the exact moment someone
+                is following them. */}
+            <p className="mt-0.5 text-[11px] text-slate-500">
+              {stale
+                ? "Showing the last result. Run the check again when you are done editing."
+                : `Nothing has been sent. These are the same checks a reviewer sees${
+                    result.aiRan ? "" : " (the judgment check did not run)"
+                  }.`}
+            </p>
+            {result.findings.length > 0 ? (
               <>
-                <p className="mt-0.5 text-[11px] text-slate-500">
-                  Nothing has been sent. These are the same checks a reviewer sees
-                  {result.aiRan ? "" : " (the judgment check did not run)"}.
-                </p>
                 <ul className="mt-2 space-y-2">
                   {result.findings.map((f, i) => (
                     <li key={i} className="rounded-md border border-slate-200 bg-white px-2.5 py-2">
@@ -291,7 +295,7 @@ export function IntakeForm({ token }: { token: string }) {
                   ))}
                 </ul>
               </>
-            )}
+            ) : null}
           </div>
         ) : (
           <p className="text-center text-[11px] leading-snug text-slate-400">
