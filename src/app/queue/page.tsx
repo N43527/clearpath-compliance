@@ -215,6 +215,11 @@ export default async function Queue({
       {/* ── Toolbar ──────────────────────────────────────── */}
       <div className="flex flex-wrap items-center gap-2">
         <form method="GET" className="relative min-w-[220px] flex-1">
+          {/* The tab is part of the view. Every other facet was carried
+              through the search form and this one was not, so searching from
+              Done or All silently dropped you back to In progress — with your
+              result sitting in the tab you just left. */}
+          {q.stage !== "active" ? <input type="hidden" name="stage" value={q.stage} /> : null}
           {q.status.length ? <input type="hidden" name="status" value={q.status.join(",")} /> : null}
           {q.product.length ? <input type="hidden" name="product" value={q.product.join(",")} /> : null}
           {q.channel.length ? <input type="hidden" name="channel" value={q.channel.join(",")} /> : null}
