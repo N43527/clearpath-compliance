@@ -393,7 +393,7 @@ export default async function Queue({
                       </Link>
                       {s.priority === 1 ? <span className="ml-1 text-[10px] text-rose-600">⚡</span> : null}
                     </td>
-                    <td className="max-w-[320px] px-2 py-2 align-top">
+                    <td className="max-w-[380px] px-2 py-2.5 align-top">
                       <Link href={`/submissions/${s.id}`} className="block truncate text-slate-800 hover:underline">
                         {s.title}
                       </Link>
@@ -404,10 +404,12 @@ export default async function Queue({
                           table always covers a neighbouring row; this covers
                           nothing and shows every note at once. */}
                       {review?.notes ? (
-                        <span
-                          className="mt-0.5 block truncate text-[11px] text-slate-500"
-                          title={review.notes}
-                        >
+                        // Not truncated. The previous version leaned on the
+                        // native title attribute, which has a delay, no
+                        // styling, and is undiscoverable — that is hiding the
+                        // text, not offering it. These notes are two sentences
+                        // and the settled tab is short, so just show them.
+                        <span className="mt-1 block text-[11px] leading-snug text-slate-500">
                           <span
                             className={
                               review.decision === "APPROVE"
