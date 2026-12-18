@@ -115,6 +115,11 @@ export default async function PartnerView({ params }: { params: Promise<{ token:
   const settled = approved || submission.status === "WITHDRAWN";
   const revised = latest.versionNo > 1;
   const stillBlocking = !settled && blocking.length > 0;
+  // Only claim these came from a machine when none of them came from a person.
+  // A reviewer-written finding sitting under "these came from automated
+  // checks rather than a reviewer" contradicts the page it is printed on.
+  const fromReviewer = findings.some((f) => f.source === "REVIEWER");
+  const optional = findings.length - blocking.length;
   const suggestionsOnly = !settled && blocking.length === 0 && findings.length > 0;
   const clean = !settled && findings.length === 0;
   const awaitingThem = sentBack || stillBlocking;
@@ -160,7 +165,9 @@ export default async function PartnerView({ params }: { params: Promise<{ token:
           {approved
             ? "Approved — you're clear to run this ad"
             : stillBlocking
-              ? `${blocking.length} ${blocking.length === 1 ? "thing needs" : "things need"} changing before this ad can run`
+              ? `${blocking.length} ${blocking.length === 1 ? "thing needs" : "things need"} changing before this ad can run${
+                  optional ? `, plus ${optional} optional` : ""
+                }`
               : suggestionsOnly
                 ? `Nothing blocking — ${findings.length} ${findings.length === 1 ? "suggestion" : "suggestions"}`
                 : clean && revised
@@ -171,7 +178,11 @@ export default async function PartnerView({ params }: { params: Promise<{ token:
           {approved
             ? "Nothing more to do."
             : stillBlocking
-              ? "These came from automated checks rather than a reviewer, so you can fix them now instead of waiting for us to come back to you. Your edits are only sent when you press the button; replies post straight away."
+              ? `${
+                  fromReviewer
+                    ? "Some of these are from a reviewer and some from automated checks."
+                    : "These came from automated checks rather than a reviewer."
+                } You can fix them now instead of waiting for us to come back to you. Your edits are only sent when you press the button; replies post straight away.`
               : suggestionsOnly
                 ? "Nothing here stops the ad running. A reviewer will look either way — act on the suggestions first if you want to, or leave them."
                 : clean && revised
