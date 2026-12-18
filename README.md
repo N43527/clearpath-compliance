@@ -339,6 +339,22 @@ Each fix was trivial. Noticing was the work, and all six were found by using
 the product in sequence rather than testing pages in isolation — which is why
 the browser suites assert on exactly this pattern now.
 
+Two further bugs came out of the browser suites themselves, and neither was
+reachable from an HTTP-level test:
+
+**The intake form never navigated after a successful submit.** The handler
+wrapped the server action in `startTransition` with a try/catch that re-threw
+the redirect, and a thrown redirect inside a transition callback is not
+something React can route — it surfaced as error #441 and the navigation
+silently never happened. The POST succeeded every time, so every request-level
+check passed; from the partner's side the button simply did nothing.
+
+**References were generated from a row count** — `2000 + count + 1`. Deleting
+a submission lowers the count, so the next reference duplicates one already
+issued and the insert fails; and two partners submitting at the same moment
+read the same count and race for the same value. It is a Postgres sequence
+now. An identifier must never be derived from a count.
+
 ---
 
 ## Running locally
