@@ -71,7 +71,9 @@ ${input.bodyCopy}
 Disclosure:
 ${input.disclosure || "(none provided)"}
 
-Assess the NET IMPRESSION the whole creative leaves on a reasonable consumer — not whether individual sentences are literally true.
+Assess the NET IMPRESSION the whole ad leaves on a reasonable consumer — not whether individual sentences are literally true.
+
+Your 'detail' and 'suggestion' text is shown directly to the marketing partner who wrote the ad, who is not a compliance professional. Write for them: say "this ad", not "the creative"; "small print", not "the disclosure block"; plain sentences, no regulatory shorthand. Name the exact words that cause the problem.
 
 Respond with JSON only, no prose, in exactly this shape:
 {

@@ -135,7 +135,7 @@ export const RULES: RuleDef[] = [
       if (APR_RE.test(text)) return null;        // APR present somewhere
       return {
         detail:
-          "The creative advertises a percentage rate but never uses the term APR or 'annual percentage rate'. Reg Z requires any advertised rate of finance charge to be expressed as an APR.",
+          "This ad shows a percentage rate but never uses the term APR or 'annual percentage rate'. Reg Z requires any advertised rate of finance charge to be expressed as an APR.",
         excerpt: firstMatch(text, new RegExp(rate.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))),
         suggestion:
           "Restate the rate as an APR, e.g. 'Rates from 6.99% APR', and confirm the figure is the annual percentage rate rather than a simple interest rate.",
@@ -165,7 +165,7 @@ export const RULES: RuleDef[] = [
       const hasTerms = /terms? of repayment|repayment terms|loan terms/i.test(text);
       if (APR_RE.test(text) && hasTerms) return null;
       return {
-        detail: `The creative states ${hit[1]}, which is a triggering term. Triggering terms require the terms of repayment and the APR to appear in the same advertisement.`,
+        detail: `This ad states ${hit[1]}, which is a triggering term. Triggering terms require the terms of repayment and the APR to appear in the same advertisement.`,
         excerpt: firstMatch(text, hit[0]),
         suggestion:
           "Add the full terms of repayment and the APR adjacent to the triggering term, or remove the specific figure and describe the offer generally.",
@@ -211,7 +211,7 @@ export const RULES: RuleDef[] = [
       if (/rates? (?:and|&) fees|terms? (?:and|&) conditions|schumer/i.test(text)) return null;
       return {
         detail:
-          "No reference to rates and fees or terms and conditions appears anywhere in the creative. Credit card advertising must surface the tabular disclosures.",
+          "No reference to rates and fees or terms and conditions appears anywhere in this ad. Credit card advertising must surface the tabular disclosures.",
         suggestion:
           "Add a visible 'See Rates and Fees' link that resolves to the account-opening table.",
       };
@@ -234,7 +234,7 @@ export const RULES: RuleDef[] = [
       if (/opt.?out|optoutprescreen|1-?888-?5-?OPT-?OUT/i.test(text)) return null;
       return {
         detail:
-          "The creative uses preselection or pre-approval language, which makes this a firm offer of credit, but carries no prescreen opt-out notice.",
+          "This ad uses preselection or pre-approval language, which makes this a firm offer of credit, but carries no prescreen opt-out notice.",
         excerpt: firstMatch(text, /pre-?(?:selected|screened|qualified|approved)/i),
         suggestion:
           "Add the prescreen opt-out notice directing consumers to 1-888-5-OPT-OUT or optoutprescreen.com.",
@@ -258,7 +258,7 @@ export const RULES: RuleDef[] = [
       if (/equal housing/i.test(text)) return null;
       return {
         detail:
-          "No Equal Housing Lender or Equal Housing Opportunity statement appears in a mortgage-product creative.",
+          "No Equal Housing Lender or Equal Housing Opportunity statement appears in this mortgage ad.",
         suggestion: "Add the Equal Housing Lender logo or statement to the disclosure block.",
       };
     },
@@ -277,7 +277,7 @@ export const RULES: RuleDef[] = [
       const text = fullText(c);
       if (/NMLS\b[\s:#]*(?:ID|No\.?|Unique\s+Identifier)?[\s:#]*\d{3,}/i.test(text)) return null;
       return {
-        detail: "No NMLS unique identifier is displayed in a mortgage-product creative.",
+        detail: "No NMLS unique identifier is displayed in this mortgage ad.",
         suggestion: "Add 'NMLS ID #XXXXXXX' to the disclosure block.",
       };
     },
@@ -300,7 +300,7 @@ export const RULES: RuleDef[] = [
         return null;
       return {
         detail:
-          "Approval or guarantee language appears in a prequalification creative with no statement that prequalification is not a commitment to lend.",
+          "Approval or guarantee language appears in this prequalification ad with no statement that prequalification is not a commitment to lend.",
         excerpt: firstMatch(text, re),
         suggestion:
           "Add 'Prequalification is not a commitment to lend and is subject to credit approval and verification', or remove the approval language.",
@@ -326,7 +326,7 @@ export const RULES: RuleDef[] = [
       if (!re.test(text)) return null;
       return {
         detail:
-          "The creative promises guaranteed approval or universal qualification. Any product subject to underwriting cannot make this claim.",
+          "This ad promises guaranteed approval or universal qualification. Any product subject to underwriting cannot make this claim.",
         excerpt: firstMatch(text, re),
         suggestion:
           "Remove the guarantee. Use qualified language such as 'Check if you prequalify' and state that approval is subject to underwriting.",
@@ -349,7 +349,7 @@ export const RULES: RuleDef[] = [
       if (!re.test(text)) return null;
       return {
         detail:
-          "The creative advertises that no credit check is performed. ClearPath performs at minimum a soft inquiry at prequalification, so this claim is inaccurate.",
+          "This ad says no credit check is performed. ClearPath performs at minimum a soft inquiry at prequalification, so this claim is inaccurate.",
         excerpt: firstMatch(text, re),
         suggestion:
           "Replace with 'Checking your rate won't affect your credit score' and confirm the soft-pull characterisation with the credit team.",
@@ -373,7 +373,7 @@ export const RULES: RuleDef[] = [
       if (!re.test(text)) return null;
       return {
         detail:
-          "The creative implies a government programme, backing, or endorsement. ClearPath is a private lender with no such affiliation.",
+          "This ad implies a government programme, backing, or endorsement. ClearPath is a private lender with no such affiliation.",
         excerpt: firstMatch(text, re),
         suggestion:
           "Remove the government reference entirely. Do not substitute softer phrasing — implication is judged on consumer impression, not literal wording.",
@@ -397,7 +397,7 @@ export const RULES: RuleDef[] = [
       if (!re.test(text)) return null;
       return {
         detail:
-          "The creative uses urgency or scarcity language. This is permitted only where the deadline or limit is genuine and documented.",
+          "This ad uses urgency or scarcity language. This is permitted only where the deadline or limit is genuine and documented.",
         excerpt: firstMatch(text, re),
         suggestion:
           "Confirm with the campaign owner that the deadline is real and dated. If it is not, remove the urgency claim.",
@@ -425,7 +425,7 @@ export const RULES: RuleDef[] = [
         .filter(Boolean)
         .join(" and ");
       return {
-        detail: `This email creative is missing ${missing}. CAN-SPAM requires both in every commercial message.`,
+        detail: `This email is missing ${missing}. CAN-SPAM requires both in every commercial message.`,
         suggestion: "Add an unsubscribe link and ClearPath's registered postal address to the email footer.",
       };
     },
@@ -445,7 +445,7 @@ export const RULES: RuleDef[] = [
       if (/\bSTOP\b/.test(text)) return null;
       return {
         detail:
-          "This SMS creative does not tell the recipient how to opt out. Marketing SMS must carry STOP instructions.",
+          "This SMS does not tell the recipient how to opt out. Marketing SMS must carry STOP instructions.",
         suggestion: "Append 'Reply STOP to opt out' and confirm the list has documented written consent.",
       };
     },
@@ -477,7 +477,7 @@ export const RULES: RuleDef[] = [
     title: "No disclosure block",
     citation: "Internal policy / general",
     guidance:
-      "Every ClearPath creative carries a disclosure block. Its absence means no required disclosure can be present.",
+      "Every ClearPath ad carries a block of small print. Without it, none of the required wording can be present.",
     severity: "HIGH",
     productTypes: ALL_PRODUCTS,
     channels: ALL_CHANNELS,
@@ -501,7 +501,7 @@ export const RULES: RuleDef[] = [
     title: "Net impression misleads despite accurate fine print",
     citation: "12 U.S.C. 5531 (UDAAP)",
     guidance:
-      "Deception is judged on the net impression of the whole advertisement. Accurate disclosures do not cure a headline that leaves a different impression. Consider whether the prominent claim and the fine print tell the same story.",
+      "Deception is judged on the net impression of the whole ad. Accurate disclosures do not cure a headline that leaves a different impression. Consider whether the prominent claim and the fine print tell the same story.",
     severity: "HIGH",
     productTypes: ALL_PRODUCTS,
     channels: ALL_CHANNELS,
