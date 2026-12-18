@@ -128,7 +128,12 @@ export default async function PartnerView({ params }: { params: Promise<{ token:
           {approved
             ? "Nothing more to do."
             : awaitingThem
-              ? "Work down the list on the left and edit the ad on the right. Nothing is sent until you press the button."
+              ? // Precise about what is and is not immediate. The earlier wording
+                // claimed nothing was sent until the button, which is only true
+                // of the ad itself — replies post straight away, and telling a
+                // partner otherwise is the kind of small lie that costs trust
+                // the first time they notice it.
+                "Work down the list on the left and edit the ad on the right. Your edits are only sent when you press Send back for review; replies post straight away."
               : "Nothing needed from you yet — we'll be in touch if anything has to change."}
         </p>
         <p className="mt-2 text-xs text-slate-400">
