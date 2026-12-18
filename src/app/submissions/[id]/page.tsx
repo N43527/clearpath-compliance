@@ -54,11 +54,19 @@ export default async function SubmissionDetail({
       versions: {
         orderBy: { versionNo: "asc" },
         include: {
-          findings: { include: { rule: true } },
+          findings: {
+            include: {
+              rule: true,
+              comments: {
+                include: { author: { select: { name: true, role: true } } },
+                orderBy: { createdAt: "asc" },
+              },
+            },
+          },
           reviews: { include: { reviewer: true }, orderBy: { createdAt: "desc" } },
         },
       },
-      comments: { include: { author: true }, orderBy: { createdAt: "asc" } },
+      comments: { where: { findingId: null }, include: { author: true }, orderBy: { createdAt: "asc" } },
       shareLinks: { where: { revokedAt: null }, orderBy: { createdAt: "desc" }, take: 1 },
       auditEvents: { include: { actor: true }, orderBy: { createdAt: "desc" }, take: 20 },
     },
@@ -308,7 +316,7 @@ export default async function SubmissionDetail({
         ) : (
           <div className="-mx-5 border-y border-slate-100">
             {findings.map((f) => (
-              <FindingRow key={f.id} finding={f} actionable={isStaff && isLatest} />
+              <FindingRow key={f.id} finding={f} actionable={isStaff && isLatest} submissionId={submission.id} />
             ))}
           </div>
         )}

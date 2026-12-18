@@ -241,9 +241,10 @@ export async function addComment(submissionId: string, formData: FormData) {
   if (!body) return;
   // Only staff may post internal notes; a partner's "internal" flag is ignored.
   const internal = user.role !== "PARTNER" && formData.get("internal") === "on";
+  const findingId = String(formData.get("findingId") ?? "") || null;
 
   await prisma.comment.create({
-    data: { submissionId, authorId: user.id, body, internal },
+    data: { submissionId, authorId: user.id, body, internal, findingId },
   });
   revalidatePath(`/submissions/${submissionId}`);
 }
@@ -444,6 +445,7 @@ export async function commentViaLink(token: string, formData: FormData) {
 
   const body = String(formData.get("body") ?? "").trim();
   if (!body) return;
+  const findingId = String(formData.get("findingId") ?? "") || null;
 
   const submission = await prisma.submission.findUnique({
     where: { id: link.submissionId },
@@ -451,8 +453,24 @@ export async function commentViaLink(token: string, formData: FormData) {
   });
   if (!submission) throw new Error("Submission not found.");
 
+  // A link holder may only comment on findings belonging to their own
+  // submission; the id arrives from a form and is not trustworthy.
+  if (findingId) {
+    const owns = await prisma.finding.findFirst({
+      where: { id: findingId, version: { submissionId: link.submissionId } },
+      select: { id: true },
+    });
+    if (!owns) throw new Error("Unknown finding.");
+  }
+
   await prisma.comment.create({
-    data: { submissionId: link.submissionId, authorId: submission.submittedById, body, internal: false },
+    data: {
+      submissionId: link.submissionId,
+      authorId: submission.submittedById,
+      body,
+      internal: false,
+      findingId,
+    },
   });
   await recordAudit("PARTNER_COMMENT", "Partner replied via their link.", {
     submissionId: link.submissionId,

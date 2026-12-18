@@ -2,7 +2,9 @@ import { notFound } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { recordUse, resolveShareLink } from "@/lib/shareLinks";
 import { commentViaLink, reviseViaLink } from "@/lib/actions";
-import { CHANNEL_LABEL, PARTNER_SEVERITY, PRODUCT_LABEL, relativeTime } from "@/lib/format";
+import { CHANNEL_LABEL, PRODUCT_LABEL, relativeTime } from "@/lib/format";
+import { PartnerEditor } from "@/components/PartnerEditor";
+import { PartnerFinding } from "@/components/PartnerFinding";
 import { SEVERITY_ORDER } from "@/lib/rules";
 
 export const dynamic = "force-dynamic";
@@ -50,14 +52,23 @@ export default async function PartnerView({ params }: { params: Promise<{ token:
     include: {
       partner: true,
       comments: {
-        where: { internal: false },
+        where: { internal: false, findingId: null },
         include: { author: { select: { name: true, email: true, role: true } } },
         orderBy: { createdAt: "asc" },
       },
       versions: {
         orderBy: { versionNo: "asc" },
         include: {
-          findings: { include: { rule: true } },
+          findings: {
+            include: {
+              rule: true,
+              comments: {
+                where: { internal: false },
+                include: { author: { select: { name: true, role: true } } },
+                orderBy: { createdAt: "asc" },
+              },
+            },
+          },
           reviews: { include: { reviewer: { select: { name: true } } }, orderBy: { createdAt: "desc" }, take: 1 },
         },
       },
@@ -140,67 +151,59 @@ export default async function PartnerView({ params }: { params: Promise<{ token:
               Nothing flagged on this version.
             </p>
           ) : (
-            <ol className="space-y-3">
-              {findings.map((f, i) => {
-                const sev = PARTNER_SEVERITY[f.severity];
-                return (
-                  <li key={f.id} className="rounded-lg border border-slate-200 bg-white px-4 py-3.5">
-                    <div className="flex items-baseline gap-2">
-                      <span className="text-xs font-semibold text-slate-300">{i + 1}</span>
-                      <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className={`rounded px-1.5 py-px text-[10px] font-semibold ${sev.chip}`}>
-                            {sev.label}
-                          </span>
-                          <span className="text-sm font-medium text-slate-900">{f.title}</span>
-                        </div>
-                        <p className="mt-0.5 text-[11px] text-slate-400">{sev.consequence}</p>
-
-                        <p className="mt-2 text-sm leading-relaxed text-slate-600">{f.detail}</p>
-
-                        {f.excerpt ? (
-                          <p className="mt-2 border-l-2 border-amber-300 bg-amber-50/60 px-2.5 py-1.5 text-xs text-slate-700">
-                            &ldquo;{f.excerpt}&rdquo;
-                          </p>
-                        ) : null}
-
-                        {f.suggestion ? (
-                          <div className="mt-2 rounded-md bg-emerald-50 px-3 py-2">
-                            <p className="text-[10px] font-semibold uppercase tracking-wide text-emerald-700">
-                              How to fix it
-                            </p>
-                            <p className="mt-0.5 text-xs leading-relaxed text-emerald-900">{f.suggestion}</p>
-                          </div>
-                        ) : null}
-
-                        {/* The rule, shown rather than hidden. A partner who
-                            understands why stops making the same mistake. */}
-                        {f.rule ? (
-                          <div className="mt-2 rounded-md border border-slate-100 bg-slate-50 px-3 py-2">
-                            <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
-                              Why this rule exists
-                            </p>
-                            <p className="mt-0.5 text-[11px] leading-relaxed text-slate-600">{f.rule.guidance}</p>
-                            <p className="mt-1 font-mono text-[10px] text-slate-400">{f.rule.citation}</p>
-                          </div>
-                        ) : null}
-                      </div>
-                    </div>
-                  </li>
-                );
-              })}
+            <ol className="space-y-2.5">
+              {findings.map((f, i) => (
+                <PartnerFinding key={f.id} index={i + 1} finding={f} token={token} />
+              ))}
             </ol>
           )}
 
-          {/* ── Conversation ── */}
-          <h2 className="mb-2 mt-7 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
-            Conversation
+        </div>
+
+        {/* Right: the ad, sticky so the checklist scrolls past it */}
+        <div className="lg:sticky lg:top-6">
+          <h2 className="mb-2 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+            {awaitingThem ? "Your ad — edit it here" : "Your ad"}
+          </h2>
+          {awaitingThem ? (
+            <form action={reviseViaLink.bind(null, token)} className="space-y-3 rounded-lg border border-slate-200 bg-white px-4 py-4">
+              <PartnerEditor
+                headline={latest.headline ?? ""}
+                bodyCopy={latest.bodyCopy}
+                disclosure={latest.disclosure ?? ""}
+              />
+              <button
+                type="submit"
+                className="w-full rounded-md bg-slate-900 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-slate-800"
+              >
+                Send back for review
+              </button>
+              <p className="text-center text-[11px] leading-snug text-slate-400">
+                The same checks run again as soon as you send, so this page will show straight away whether
+                anything on the list is still outstanding.
+              </p>
+            </form>
+          ) : (
+            <div className="rounded-lg border border-slate-200 bg-white px-4 py-4">
+              {latest.headline ? <p className="text-sm font-medium text-slate-900">{latest.headline}</p> : null}
+              <p className="mt-1 whitespace-pre-wrap text-sm leading-relaxed text-slate-700">{latest.bodyCopy}</p>
+              {latest.disclosure ? (
+                <p className="mt-3 whitespace-pre-wrap border-t border-slate-100 pt-3 text-xs leading-relaxed text-slate-500">
+                  {latest.disclosure}
+                </p>
+              ) : null}
+            </div>
+          )}
+          {/* General conversation lives here, beside the editor: it fills the
+              column the sticky form leaves empty, and keeps "I have a question"
+              next to the work rather than at the bottom of the checklist. */}
+          <h2 className="mb-2 mt-5 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+            Anything else?
           </h2>
           <div className="rounded-lg border border-slate-200 bg-white">
             {submission.comments.length === 0 ? (
               <p className="px-4 py-4 text-xs text-slate-400">
-                Nothing yet. If something here is wrong, or you cannot make a change, say so below — a reviewer
-                will see it.
+                For something specific, use the Reply link on that item. Use this for anything else.
               </p>
             ) : (
               <ul className="divide-y divide-slate-100">
@@ -225,7 +228,7 @@ export default async function PartnerView({ params }: { params: Promise<{ token:
                 name="body"
                 rows={2}
                 required
-                placeholder="Reply — e.g. “Fixed the APR, but we can't drop the countdown; it's a real campaign end date.”"
+                placeholder="A question or a general note. For a specific item, reply on that item instead."
                 className="w-full rounded-md border border-slate-200 px-3 py-2 text-sm outline-none focus:border-slate-900"
               />
               <button
@@ -236,67 +239,6 @@ export default async function PartnerView({ params }: { params: Promise<{ token:
               </button>
             </form>
           </div>
-        </div>
-
-        {/* Right: the ad, sticky so the checklist scrolls past it */}
-        <div className="lg:sticky lg:top-6">
-          <h2 className="mb-2 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
-            {awaitingThem ? "Your ad — edit it here" : "Your ad"}
-          </h2>
-          {awaitingThem ? (
-            <form action={reviseViaLink.bind(null, token)} className="space-y-3 rounded-lg border border-slate-200 bg-white px-4 py-4">
-              <label className="block">
-                <span className="text-xs font-medium text-slate-600">Headline</span>
-                <input
-                  name="headline"
-                  defaultValue={latest.headline ?? ""}
-                  className="mt-1 w-full rounded-md border border-slate-200 px-3 py-2 text-sm outline-none focus:border-slate-900"
-                />
-              </label>
-              <label className="block">
-                <span className="text-xs font-medium text-slate-600">Main text</span>
-                <textarea
-                  name="bodyCopy"
-                  required
-                  rows={7}
-                  defaultValue={latest.bodyCopy}
-                  className="mt-1 w-full rounded-md border border-slate-200 px-3 py-2 text-sm leading-relaxed outline-none focus:border-slate-900"
-                />
-              </label>
-              <label className="block">
-                <span className="text-xs font-medium text-slate-600">Small print</span>
-                <span className="block text-[11px] text-slate-400">
-                  Rates, terms and required wording. Most of the list on the left is fixed here.
-                </span>
-                <textarea
-                  name="disclosure"
-                  rows={7}
-                  defaultValue={latest.disclosure ?? ""}
-                  className="mt-1 w-full rounded-md border border-slate-200 px-3 py-2 text-xs leading-relaxed outline-none focus:border-slate-900"
-                />
-              </label>
-              <button
-                type="submit"
-                className="w-full rounded-md bg-slate-900 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-slate-800"
-              >
-                Send back for review
-              </button>
-              <p className="text-center text-[11px] leading-snug text-slate-400">
-                The same checks run again as soon as you send, so this page will show straight away whether
-                anything on the list is still outstanding.
-              </p>
-            </form>
-          ) : (
-            <div className="rounded-lg border border-slate-200 bg-white px-4 py-4">
-              {latest.headline ? <p className="text-sm font-medium text-slate-900">{latest.headline}</p> : null}
-              <p className="mt-1 whitespace-pre-wrap text-sm leading-relaxed text-slate-700">{latest.bodyCopy}</p>
-              {latest.disclosure ? (
-                <p className="mt-3 whitespace-pre-wrap border-t border-slate-100 pt-3 text-xs leading-relaxed text-slate-500">
-                  {latest.disclosure}
-                </p>
-              ) : null}
-            </div>
-          )}
         </div>
       </div>
 

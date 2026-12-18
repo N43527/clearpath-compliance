@@ -244,6 +244,8 @@ model Finding {
   resolvedAt DateTime?
   createdAt  DateTime      @default(now())
 
+  comments   Comment[]
+
   @@index([versionId, severity])
 }
 
@@ -262,6 +264,12 @@ model Comment {
   id           String   @id @default(cuid())
   submissionId String
   submission   Submission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+  // A comment attached to a finding is a thread on that specific issue, the way
+  // a line comment works on a pull request. Without it, "I can't drop this one"
+  // lands in a general channel and the reviewer has to work out which of six
+  // findings it refers to.
+  findingId    String?
+  finding      Finding? @relation(fields: [findingId], references: [id], onDelete: Cascade)
   authorId     String
   author       User     @relation(fields: [authorId], references: [id])
   body         String   @db.Text
@@ -270,6 +278,8 @@ model Comment {
   // communication to a third party.
   internal     Boolean  @default(false)
   createdAt    DateTime @default(now())
+
+  @@index([submissionId, findingId])
 }
 
 model AuditEvent {

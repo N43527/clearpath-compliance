@@ -2,6 +2,8 @@ import { Button } from "@/components/ui";
 import { SEVERITY_CLASS, SOURCE_LABEL } from "@/lib/format";
 import { setFindingStatus } from "@/lib/actions";
 import { FindingEditor } from "@/components/FindingEditor";
+import { addComment } from "@/lib/actions";
+import { relativeTime } from "@/lib/format";
 import type { Finding as FindingModel, Rule } from "@prisma/client";
 
 /**
@@ -19,9 +21,14 @@ import type { Finding as FindingModel, Rule } from "@prisma/client";
 export function FindingRow({
   finding,
   actionable,
+  submissionId,
 }: {
-  finding: FindingModel & { rule: Rule | null };
+  finding: FindingModel & {
+    rule: Rule | null;
+    comments?: { id: string; body: string; createdAt: Date; author: { name: string | null; role: string } }[];
+  };
   actionable: boolean;
+  submissionId: string;
 }) {
   const f = finding;
   const dim = f.status === "DISMISSED" || f.status === "RESOLVED";
@@ -43,6 +50,9 @@ export function FindingRow({
           <span className="shrink-0 text-[10px] uppercase tracking-wide text-slate-400">
             {f.status.toLowerCase()}
           </span>
+        ) : null}
+        {f.comments?.length ? (
+          <span className="shrink-0 text-[10px] text-sky-600">{f.comments.length} 💬</span>
         ) : null}
         <span className="shrink-0 font-mono text-[10px] text-slate-400">
           {f.rule?.citation ?? SOURCE_LABEL[f.source]}
@@ -72,6 +82,41 @@ export function FindingRow({
 
         {f.editedAt ? (
           <p className="text-[10px] text-slate-400">Reworded by a reviewer before sending.</p>
+        ) : null}
+
+        {/* Replies from the partner about this specific item. */}
+        {f.comments?.length ? (
+          <ul className="space-y-1.5">
+            {f.comments.map((c) => {
+              const fromPartner = c.author.role === "PARTNER";
+              return (
+                <li key={c.id} className={`rounded px-2.5 py-1.5 ${fromPartner ? "bg-sky-50" : "bg-slate-50"}`}>
+                  <span className="text-[10px] font-medium text-slate-500">
+                    {fromPartner ? "Partner" : c.author.name ?? "Reviewer"} · {relativeTime(c.createdAt)}
+                  </span>
+                  <p className="whitespace-pre-wrap text-xs leading-relaxed text-slate-700">{c.body}</p>
+                </li>
+              );
+            })}
+          </ul>
+        ) : null}
+
+        {actionable ? (
+          <form action={addComment.bind(null, submissionId)} className="flex gap-1.5">
+            <input type="hidden" name="findingId" value={f.id} />
+            <input
+              name="body"
+              required
+              placeholder="Reply to the partner about this item…"
+              className="min-w-0 flex-1 rounded border border-slate-200 px-2 py-1 text-xs outline-none focus:border-slate-900"
+            />
+            <button
+              type="submit"
+              className="shrink-0 rounded border border-slate-200 px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50"
+            >
+              Send
+            </button>
+          </form>
         ) : null}
 
         {actionable ? (
