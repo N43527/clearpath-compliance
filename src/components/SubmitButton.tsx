@@ -25,7 +25,12 @@ export function SubmitButton({
       type="submit"
       disabled={pending}
       aria-busy={pending}
-      className={`inline-flex items-center justify-center gap-2 rounded-md bg-slate-900 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-slate-800 disabled:cursor-wait disabled:opacity-70 ${className}`}
+      // slate-900 → slate-700 is a visible step; → slate-800 was not.
+      className={`inline-flex items-center justify-center gap-2 rounded-md px-4 py-2.5 text-sm font-medium text-white shadow-sm transition ${
+        pending
+          ? "cursor-wait bg-slate-400"
+          : "bg-slate-900 hover:bg-slate-700 active:bg-slate-950"
+      } ${className}`}
     >
       {pending ? (
         <>

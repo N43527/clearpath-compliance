@@ -97,7 +97,7 @@ export function Button({
   className?: string;
 }) {
   const variants = {
-    primary: "bg-slate-900 text-white hover:bg-slate-800",
+    primary: "bg-slate-900 text-white hover:bg-slate-700 active:bg-slate-950",
     secondary: "bg-white text-slate-800 ring-1 ring-inset ring-slate-300 hover:bg-slate-50",
     danger: "bg-rose-600 text-white hover:bg-rose-500",
     ghost: "text-slate-600 hover:bg-slate-100",
@@ -125,7 +125,7 @@ export function LinkButton({
   variant?: "primary" | "secondary";
 }) {
   const variants = {
-    primary: "bg-slate-900 text-white hover:bg-slate-800",
+    primary: "bg-slate-900 text-white hover:bg-slate-700 active:bg-slate-950",
     secondary: "bg-white text-slate-800 ring-1 ring-inset ring-slate-300 hover:bg-slate-50",
   };
   return (

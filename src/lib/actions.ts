@@ -370,10 +370,18 @@ export async function reviseViaLink(token: string, formData: FormData) {
   });
   if (!submission) throw new Error("Submission not found.");
 
-  // A link holder may only revise work that was actually sent back to them.
-  // Without this, a stale link could be used to overwrite an approved creative.
-  if (!["CHANGES_REQUESTED", "REJECTED"].includes(submission.status)) {
-    throw new Error("This submission is not currently awaiting changes.");
+  // A link holder may revise anything that is not finished. Settled work is
+  // off limits — a stale link must not overwrite an approved ad.
+  //
+  // This deliberately allows revising while a submission is merely queued or
+  // under review, because the page offers exactly that when the automated
+  // re-screen still reports problems: the partner already knows what is wrong
+  // and should not have to wait for a human to repeat it. An earlier version
+  // of this guard only allowed CHANGES_REQUESTED, so the page offered an edit
+  // the server then refused — the UI and the rule disagreed, and the partner
+  // got a server error for doing what they were invited to do.
+  if (["APPROVED", "WITHDRAWN"].includes(submission.status)) {
+    throw new Error("This ad has already been settled and can no longer be changed.");
   }
 
   const bodyCopy = String(formData.get("bodyCopy") ?? "");
