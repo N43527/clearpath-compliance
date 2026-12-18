@@ -280,6 +280,7 @@ export default async function PartnerView({ params }: { params: Promise<{ token:
           {canStillEdit ? (
             <form action={reviseViaLink.bind(null, token)} className="space-y-3 rounded-lg border border-slate-200 bg-white px-4 py-4">
               <PartnerEditor
+                token={token}
                 headline={latest.headline ?? ""}
                 bodyCopy={latest.bodyCopy}
                 disclosure={latest.disclosure ?? ""}

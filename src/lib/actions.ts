@@ -6,7 +6,7 @@ import { z } from "zod";
 import { auth } from "@/auth";
 import { prisma } from "./prisma";
 import { createRevision, createSubmission, recordAudit, screenVersion } from "./screening";
-import type { Decision, Role } from "@prisma/client";
+import type { Decision, Role, Severity } from "@prisma/client";
 
 async function requireUser(roles?: Role[]) {
   const session = await auth();
@@ -648,4 +648,113 @@ export async function markAllRead() {
   });
   revalidatePath("/notifications");
   revalidatePath("/queue");
+}
+
+/**
+ * Run the screens against an unsaved draft.
+ *
+ * The loop this enables is the point: edit, check, edit, check, and only
+ * involve a human once the machine is satisfied. Without it every iteration
+ * costs a version and a notification, so a partner who wants to get it right
+ * has to spam the reviewer's queue to do it — which is precisely the cost this
+ * product is supposed to remove.
+ *
+ * Nothing is persisted. No version, no findings, no notification, no SLA
+ * clock. The only thing recorded is a counter on the link, because this runs
+ * a paid model call and an unauthenticated page should not be able to spend
+ * without bound.
+ */
+const DRAFT_CHECKS_PER_LINK = 25;
+
+export async function checkDraft(
+  token: string,
+  draft: { headline: string; bodyCopy: string; disclosure: string },
+): Promise<{
+  ok: boolean;
+  reason?: string;
+  checksLeft: number;
+  aiRan: boolean;
+  findings: {
+    severity: Severity;
+    title: string;
+    detail: string;
+    suggestion: string | null;
+    excerpt: string | null;
+    source: "RULE" | "AI";
+    citation: string | null;
+  }[];
+}> {
+  const { resolveShareLink } = await import("./shareLinks");
+  const link = await resolveShareLink(token);
+  if (!link.ok) return { ok: false, reason: "This link is no longer valid.", checksLeft: 0, aiRan: false, findings: [] };
+
+  const row = await prisma.shareLink.findUnique({ where: { id: link.linkId }, select: { useCount: true } });
+  const used = row?.useCount ?? 0;
+
+  const submission = await prisma.submission.findUnique({
+    where: { id: link.submissionId },
+    select: { productType: true, channel: true, status: true },
+  });
+  if (!submission) return { ok: false, reason: "Not found.", checksLeft: 0, aiRan: false, findings: [] };
+
+  const input = {
+    headline: draft.headline || null,
+    bodyCopy: draft.bodyCopy,
+    disclosure: draft.disclosure || null,
+    landingUrl: null,
+    productType: submission.productType,
+    channel: submission.channel,
+  };
+
+  const { runDeterministicRules, RULES_BY_CODE, SEVERITY_ORDER } = await import("./rules");
+
+  type DraftFinding = {
+    severity: Severity;
+    title: string;
+    detail: string;
+    suggestion: string | null;
+    excerpt: string | null;
+    source: "RULE" | "AI";
+    citation: string | null;
+  };
+
+  const rules: DraftFinding[] = runDeterministicRules(input).map((f) => ({
+    severity: f.severity,
+    title: f.title,
+    detail: f.detail,
+    suggestion: f.suggestion ?? null,
+    excerpt: f.excerpt ?? null,
+    source: "RULE" as const,
+    citation: RULES_BY_CODE.get(f.ruleCode)?.citation ?? null,
+  }));
+
+  // The judgment screen is the expensive half, so it is the half that is
+  // rationed. Deterministic rules keep running after the allowance is gone,
+  // which is most of what a partner needs to iterate on anyway.
+  let ai: DraftFinding[] = [];
+  let aiRan = false;
+  const allowance = DRAFT_CHECKS_PER_LINK - used;
+  if (allowance > 0) {
+    const { screenWithAi } = await import("./ai");
+    const res = await screenWithAi(input);
+    aiRan = res.available;
+    if (res.available) {
+      ai = res.findings.map((f) => ({
+        severity: f.severity,
+        title: f.title,
+        detail: f.detail,
+        suggestion: f.suggestion ?? null,
+        excerpt: f.excerpt ?? null,
+        source: "AI" as const,
+        citation: RULES_BY_CODE.get(f.ruleCode)?.citation ?? null,
+      }));
+      await prisma.shareLink.update({
+        where: { id: link.linkId },
+        data: { useCount: { increment: 1 } },
+      });
+    }
+  }
+
+  const findings = [...rules, ...ai].sort((a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity]);
+  return { ok: true, checksLeft: Math.max(0, allowance - (aiRan ? 1 : 0)), aiRan, findings };
 }
