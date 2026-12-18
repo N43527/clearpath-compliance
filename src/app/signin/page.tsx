@@ -44,7 +44,12 @@ const ROLES = [
       : "nivedh+fastcash@gmail.com",
     name: "Casey Lund",
     title: "Affiliate partner",
-    sees: "Their own submissions only, plus the pre-check tool and rule library.",
+    // Deliberately the thinnest of the three. A partner account can reach the
+    // rule library and nothing else — their own work arrives through a private
+    // link that needs no account at all, which is the access model rather than
+    // an omission. Signing in as one is worth doing precisely to see how
+    // little it grants.
+    sees: "Nothing but the rule library — the partner's real surface is a private link, no account.",
   },
 ];
 
