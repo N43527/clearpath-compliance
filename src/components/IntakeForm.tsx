@@ -48,8 +48,38 @@ export function IntakeForm({ token }: { token: string }) {
 
   const signature = [productType, channel, headline, bodyCopy, disclosure].join("|");
   const stale = result !== null && checkedText !== signature;
-  const ready = title.trim().length >= 3 && bodyCopy.trim().length >= 10;
   const blockers = result?.findings.filter((f) => ["BLOCKER", "HIGH"].includes(f.severity)).length ?? 0;
+
+  /**
+   * Say exactly what is wrong, not that something is.
+   *
+   * The first version disabled Send whenever the form was incomplete and
+   * explained it with "a name and the main text are needed" — which is simply
+   * false when both are filled and the real problem is a nine-character body
+   * against a ten-character minimum. A disabled control that will not say why
+   * is worse than no validation: the user can see the field is filled, so the
+   * only remaining theory is that the page is broken.
+   */
+  const urlLooksValid = (v: string) => {
+    if (!v.trim()) return true; // optional
+    try {
+      const u = new URL(v.trim());
+      return u.protocol === "http:" || u.protocol === "https:";
+    } catch {
+      return false;
+    }
+  };
+
+  const problems: string[] = [];
+  if (title.trim().length === 0) problems.push("Give the ad a name.");
+  else if (title.trim().length < 3) problems.push("The name needs at least 3 characters.");
+  if (bodyCopy.trim().length === 0) problems.push("Add the main text.");
+  else if (bodyCopy.trim().length < 10)
+    problems.push(`Main text needs at least 10 characters — it has ${bodyCopy.trim().length}.`);
+  if (!urlLooksValid(landingUrl))
+    problems.push("The landing page URL needs to start with http:// or https://, or be left empty.");
+
+  const ready = problems.length === 0;
 
   function runCheck() {
     startCheck(async () => {
@@ -175,12 +205,16 @@ export function IntakeForm({ token }: { token: string }) {
           <span className="text-xs font-medium text-slate-600">Landing page URL</span>
           <input
             name="landingUrl"
-            type="url"
             value={landingUrl}
             onChange={(e) => setLandingUrl(e.target.value)}
             placeholder="https://"
-            className={input}
+            className={`${input} ${urlLooksValid(landingUrl) ? "" : "border-rose-300 focus:border-rose-500"}`}
           />
+          {!urlLooksValid(landingUrl) ? (
+            <span className="mt-1 block text-[11px] text-rose-600">
+              Needs to start with http:// or https://, or be left empty.
+            </span>
+          ) : null}
         </label>
       </div>
 
@@ -189,6 +223,7 @@ export function IntakeForm({ token }: { token: string }) {
           type="button"
           onClick={runCheck}
           disabled={checking || bodyCopy.trim().length < 10}
+          title={bodyCopy.trim().length < 10 ? "Add the main text first" : undefined}
           className="flex w-full items-center justify-center gap-2 rounded-md border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 transition hover:border-slate-400 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
         >
           {checking ? (
@@ -286,7 +321,14 @@ export function IntakeForm({ token }: { token: string }) {
         </button>
 
         {!ready ? (
-          <p className="text-center text-[11px] text-slate-400">A name and the main text are needed to send.</p>
+          <ul className="space-y-0.5 text-[11px] text-slate-500">
+            {problems.map((p) => (
+              <li key={p} className="flex gap-1.5">
+                <span className="text-slate-300">•</span>
+                {p}
+              </li>
+            ))}
+          </ul>
         ) : blockers > 0 && !stale ? (
           // Not blocked from sending: the checks are advice until a reviewer
           // decides, and a partner who disagrees should be able to say so in
