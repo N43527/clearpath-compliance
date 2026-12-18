@@ -113,7 +113,7 @@ export default async function Rules({
         />
       </div>
 
-      {/* Twenty-one rules is too many to scan when you are holding one ad and
+      {/* Twenty rules is too many to scan when you are holding one ad and
           want to know what applies to it. Product and channel are the two
           facts that decide that, so they are the two filters. */}
       <div className="rounded-lg border border-slate-200 bg-white px-4 py-3">
