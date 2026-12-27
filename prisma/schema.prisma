@@ -101,8 +101,11 @@ model User {
 model Partner {
   id          String   @id @default(cuid())
   name        String   @unique
-  // Trust tier drives routing: a partner with a clean history can be
-  // auto-approved on low-risk channels; a new or problematic one cannot.
+  // A reported summary of review history, not an input to screening. Every
+  // submission is screened the same way regardless of who sent it: giving a
+  // trusted partner less scrutiny is exactly the shortcut the risk floor
+  // exists to prevent. Reviewers use this to decide who to talk to, not to
+  // decide what gets read.
   trustScore  Int      @default(50) // 0-100, derived from review history
   createdAt   DateTime @default(now())
 

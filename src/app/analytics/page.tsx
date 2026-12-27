@@ -303,7 +303,7 @@ export default async function Analytics() {
         </Card>
 
         <Card>
-          <CardHeader title="Partners" subtitle="Trust score drives how much scrutiny a submission gets" />
+          <CardHeader title="Partners" subtitle="Review history per partner — reported, not an input to screening" />
           <ul className="divide-y divide-slate-100">
             {partners.map((p) => (
               <li key={p.id} className="flex items-center gap-3 px-5 py-2.5">
