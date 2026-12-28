@@ -15,9 +15,10 @@
  *   or add — which is a judgment task, not a clerical one.
  */
 
-import type { Channel, Prisma, ProductType, Severity } from "@prisma/client";
+import type { Channel, Prisma, ProductType } from "@prisma/client";
 import { prisma } from "./prisma";
-import { runDeterministicRules, SEVERITY_ORDER, type CreativeInput } from "./rules";
+import { runDeterministicRules, type CreativeInput } from "./rules";
+import { blendRiskScore, deterministicRiskScore } from "./riskScore";
 import { screenWithAi } from "./ai";
 
 /** Hours allowed before a submission is late, by priority. */
@@ -155,16 +156,11 @@ export async function screenVersion(versionId: string, actorId?: string | null) 
   });
 
   const all = [...deterministic, ...ai.findings];
-  // Risk score. The model's number is a judgment about net impression; the
-  // deterministic findings are facts. So the deterministic score is a FLOOR,
-  // never something the model can talk down.
-  //
-  // This was a real bug: letting ai.riskScore replace the deterministic score
-  // put a submission with four blockers (72) below one with none (72), and a
-  // submission with a blocker at 15. Since the queue sorts by risk, that
-  // silently inverted triage — the exact thing the product claims to fix.
+  // Risk score. The deterministic findings are a floor the model can raise but
+  // never lower; the reasoning and the bug that produced it are in riskScore.ts,
+  // next to the tests that hold it in place.
   const floor = deterministicRiskScore(deterministic.map((f) => f.severity));
-  const riskScore = ai.riskScore === null ? floor : Math.max(floor, ai.riskScore);
+  const riskScore = blendRiskScore(floor, ai.riskScore);
 
   await prisma.submissionVersion.update({
     where: { id: versionId },
@@ -212,17 +208,6 @@ export async function screenVersion(versionId: string, actorId?: string | null) 
   );
 
   return { deterministic, ai, riskScore, blockers, total: all.length };
-}
-
-/**
- * Risk score when the model did not run. Derived from the worst finding, so a
- * rules-only screen still sorts a queue sensibly instead of showing nothing.
- */
-function deterministicRiskScore(severities: Severity[]): number {
-  if (severities.length === 0) return 5;
-  const worst = Math.min(...severities.map((s) => SEVERITY_ORDER[s]));
-  const base = [90, 70, 45, 25, 10][worst] ?? 10;
-  return Math.min(100, base + Math.min(10, severities.length * 2));
 }
 
 export type CreateSubmissionInput = {
