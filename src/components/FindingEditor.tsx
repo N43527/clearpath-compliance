@@ -55,7 +55,7 @@ export function FindingEditor({
       </label>
       <label className="block">
         <span className="text-[10px] text-slate-500">Severity</span>
-        <select name="severity" defaultValue={finding.severity} className={input}>
+        <select name="severity" defaultValue={finding.severity} className={`${input} select-field pr-8`}>
           {["BLOCKER", "HIGH", "MEDIUM", "LOW", "INFO"].map((s) => (
             <option key={s} value={s}>{s}</option>
           ))}

@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
-import { Badge, Button, Field, inputClass } from "@/components/ui";
+import { Badge, Button, Field, inputClass, selectClass } from "@/components/ui";
 import { FormButton } from "@/components/FormButton";
 import { Tooltip } from "@/components/Tooltip";
 import { DiffBadge, FieldDiff } from "@/components/Diff";
@@ -393,7 +393,7 @@ export default async function SubmissionDetail({
                 <input name="title" required className={inputClass} placeholder="Claim needs substantiation" />
               </Field>
               <Field label="Severity">
-                <select name="severity" defaultValue="MEDIUM" className={inputClass}>
+                <select name="severity" defaultValue="MEDIUM" className={selectClass}>
                   {["BLOCKER", "HIGH", "MEDIUM", "LOW", "INFO"].map((s) => (
                     <option key={s} value={s}>{s}</option>
                   ))}

@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
-import { Button, Card, CardHeader, Field, inputClass } from "@/components/ui";
+import { Button, Card, CardHeader, Field, inputClass, selectClass } from "@/components/ui";
 import { CHANNEL_LABEL, PRIORITY_LABEL, PRODUCT_LABEL } from "@/lib/format";
 import { submitCreative } from "@/lib/actions";
 
@@ -54,21 +54,21 @@ export default async function NewSubmission({
 
           <div className="grid gap-4 sm:grid-cols-3">
             <Field label="Product" required>
-              <select name="productType" required defaultValue="PERSONAL_LOAN" className={inputClass}>
+              <select name="productType" required defaultValue="PERSONAL_LOAN" className={selectClass}>
                 {Object.entries(PRODUCT_LABEL).map(([v, l]) => (
                   <option key={v} value={v}>{l}</option>
                 ))}
               </select>
             </Field>
             <Field label="Channel" required>
-              <select name="channel" required defaultValue="PAID_SEARCH" className={inputClass}>
+              <select name="channel" required defaultValue="PAID_SEARCH" className={selectClass}>
                 {Object.entries(CHANNEL_LABEL).map(([v, l]) => (
                   <option key={v} value={v}>{l}</option>
                 ))}
               </select>
             </Field>
             <Field label="Priority">
-              <select name="priority" defaultValue="2" className={inputClass}>
+              <select name="priority" defaultValue="2" className={selectClass}>
                 {Object.entries(PRIORITY_LABEL).map(([v, l]) => (
                   <option key={v} value={v}>{l}</option>
                 ))}
@@ -78,7 +78,7 @@ export default async function NewSubmission({
 
           {isStaff ? (
             <Field label="Submitting on behalf of" hint="Which partner owns this creative">
-              <select name="partnerId" className={inputClass}>
+              <select name="partnerId" className={selectClass}>
                 {partners.map((p) => (
                   <option key={p.id} value={p.id}>{p.name}</option>
                 ))}

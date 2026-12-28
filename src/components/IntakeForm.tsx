@@ -32,6 +32,10 @@ type DraftFinding = {
 const input =
   "mt-1 w-full rounded-md border border-slate-200 px-3 py-2 text-sm outline-none focus:border-slate-900";
 
+// The native chevron sits inside the padding box, so a select needs more room
+// on the right than a text field does.
+const select = `${input} select-field pr-8`;
+
 /**
  * The submit button lives in its own component so it can read useFormStatus.
  *
@@ -143,7 +147,7 @@ export function IntakeForm({ token }: { token: string }) {
               name="productType"
               value={productType}
               onChange={(e) => setProductType(e.target.value as ProductType)}
-              className={input}
+              className={select}
             >
               {Object.entries(PRODUCT_LABEL).map(([v, l]) => (
                 <option key={v} value={v}>{l}</option>
@@ -156,7 +160,7 @@ export function IntakeForm({ token }: { token: string }) {
               name="channel"
               value={channel}
               onChange={(e) => setChannel(e.target.value as Channel)}
-              className={input}
+              className={select}
             >
               {Object.entries(CHANNEL_LABEL).map(([v, l]) => (
                 <option key={v} value={v}>{l}</option>
@@ -165,7 +169,7 @@ export function IntakeForm({ token }: { token: string }) {
           </label>
           <label className="block">
             <span className="text-xs font-medium text-slate-600">Urgency</span>
-            <select name="priority" defaultValue="2" className={input}>
+            <select name="priority" defaultValue="2" className={select}>
               {Object.entries(PRIORITY_LABEL).map(([v, l]) => (
                 <option key={v} value={v}>{l}</option>
               ))}

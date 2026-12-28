@@ -173,6 +173,16 @@ export function Field({
 export const inputClass =
   "w-full rounded-md border-0 bg-white px-3 py-2 text-sm text-slate-900 ring-1 ring-inset ring-slate-300 placeholder:text-slate-400 focus:ring-2 focus:ring-inset focus:ring-slate-900 outline-none";
 
+/**
+ * A select, with the native chevron replaced by one we can position.
+ *
+ * Chromium draws the native arrow against the border box rather than the
+ * padding box, so no amount of padding-right moves it off the edge — the gap
+ * has to come from .select-field in globals.css. The padding is still needed
+ * so a long option does not run underneath the arrow.
+ */
+export const selectClass = `${inputClass} select-field pr-8`;
+
 /** A 0-100 risk score rendered as a bar. Colour thresholds match triage policy. */
 export function RiskBar({ score }: { score: number | null }) {
   if (score === null) return <span className="text-xs text-slate-400">—</span>;
