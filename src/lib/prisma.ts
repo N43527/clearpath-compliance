@@ -15,17 +15,59 @@ import { PrismaClient, Prisma } from "@prisma/client";
  * product exists for is the one most likely to land on a cold start. It
  * happened in production to the first person who used a share link.
  *
- * Only connection failures are retried. A P1001 means the query never reached
- * Postgres, so replaying it cannot double-apply a write — which is why this is
- * safe to put in front of every operation rather than reads alone.
+ * Whether a retry is safe depends on how far the query got, so the error codes
+ * are split by that rather than lumped together as "connection trouble":
+ *
+ *   Never reached Postgres — the connection was refused or timed out before
+ *   the query was sent. Replaying it cannot double-apply anything, so reads
+ *   and writes are both retried.
+ *
+ *   Reached Postgres, outcome unknown — the server accepted a connection and
+ *   then closed it. A write may already have been applied, and the reply is
+ *   simply lost. Retrying a read costs nothing; retrying a write risks a
+ *   duplicate, so writes surface the error instead.
+ *
+ * The second case is the one that matters and it is easy to get wrong: P1017
+ * reads like a connection error and sits naturally beside P1001, but it is the
+ * only one of the three that can fire after the database has already done the
+ * work.
  */
 
-const RETRYABLE = new Set(["P1001", "P1002", "P1017"]);
+/** Refused or timed out before the query was sent. Nothing can have been applied. */
+const NEVER_SENT = new Set(["P1001", "P1002"]);
 
-function isTransient(e: unknown): boolean {
-  if (e instanceof Prisma.PrismaClientKnownRequestError) return RETRYABLE.has(e.code);
-  // Pool initialisation failures arrive untyped, as "kind: Closed".
+/** Connection closed by the server. The query may or may not have been applied. */
+const OUTCOME_UNKNOWN = new Set(["P1017"]);
+
+/**
+ * Prisma operations that only read. Anything not listed here is treated as a
+ * write, so a new operation is conservative by default rather than silently
+ * inheriting retry-on-unknown-outcome.
+ */
+const READ_OPERATIONS = new Set([
+  "findUnique",
+  "findUniqueOrThrow",
+  "findFirst",
+  "findFirstOrThrow",
+  "findMany",
+  "count",
+  "aggregate",
+  "groupBy",
+]);
+
+/**
+ * Exported for the tests. The decision is pure — an error and an operation name
+ * in, a boolean out — and it is the part of this file worth holding in place,
+ * because getting it wrong produces a duplicate row rather than an error.
+ */
+export function isRetryable(e: unknown, operation: string): boolean {
+  // Pool initialisation failures arrive untyped, as "kind: Closed". These come
+  // from failing to open a connection at all, so nothing was sent.
   if (e instanceof Prisma.PrismaClientInitializationError) return true;
+
+  if (!(e instanceof Prisma.PrismaClientKnownRequestError)) return false;
+  if (NEVER_SENT.has(e.code)) return true;
+  if (OUTCOME_UNKNOWN.has(e.code)) return READ_OPERATIONS.has(operation);
   return false;
 }
 
@@ -36,7 +78,7 @@ function createClient() {
     log: process.env.NODE_ENV === "development" ? ["warn", "error"] : ["error"],
   }).$extends({
     query: {
-      async $allOperations({ query, args }) {
+      async $allOperations({ query, args, operation }) {
         let lastError: unknown;
         // Three attempts over roughly a second and a half. A Neon wake-up is
         // far quicker than that; anything still failing is a real outage and
@@ -45,7 +87,7 @@ function createClient() {
           try {
             return await query(args);
           } catch (e) {
-            if (!isTransient(e)) throw e;
+            if (!isRetryable(e, operation)) throw e;
             lastError = e;
             await sleep(150 * 2 ** attempt);
           }

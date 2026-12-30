@@ -297,6 +297,17 @@ model Review {
   decision   Decision
   notes      String?  @db.Text
   createdAt  DateTime @default(now())
+
+  // One decision per reviewer per version, enforced here rather than by
+  // checking first. decide() used to read for an existing review and return if
+  // it found one, which loses the race it was written for: two clicks arriving
+  // together both read nothing and both insert. The partner would get one
+  // email, because notifications are deduped by a unique key — and the audit
+  // trail would show two decisions, disagreeing with what was actually sent.
+  //
+  // This database already held a pair of identical reviews on CP-2002, so the
+  // gap was not hypothetical.
+  @@unique([versionId, reviewerId, decision])
 }
 
 model Comment {

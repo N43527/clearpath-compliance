@@ -6,6 +6,7 @@ import { z } from "zod";
 import { auth } from "@/auth";
 import { prisma } from "./prisma";
 import { createRevision, createSubmission, recordAudit, screenVersion } from "./screening";
+import { Prisma } from "@prisma/client";
 import type { Channel, Decision, ProductType, Role, Severity } from "@prisma/client";
 
 async function requireUser(roles?: Role[]) {
@@ -176,18 +177,25 @@ export async function decide(submissionId: string, formData: FormData) {
 
   // One decision per reviewer per version. A second press would create a
   // second review row and a second email to the partner.
-  const existingDecision = await prisma.review.findFirst({
-    where: { versionId: version.id, reviewerId: user.id, decision },
-    select: { id: true },
-  });
-  if (existingDecision) {
-    revalidatePath(`/submissions/${submissionId}`);
-    return;
+  //
+  // The guard is the unique constraint rather than a read beforehand. Checking
+  // first loses the race it exists for: two clicks arriving together both find
+  // nothing and both insert. Letting the insert fail is the same argument the
+  // notification dedupeKey already makes — the database is a more reliable
+  // guard than remembering to look.
+  try {
+    await prisma.review.create({
+      data: { versionId: version.id, reviewerId: user.id, decision, notes },
+    });
+  } catch (e) {
+    if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") {
+      // Already decided this way. The first press did the work, so this one
+      // only has to not duplicate it.
+      revalidatePath(`/submissions/${submissionId}`);
+      return;
+    }
+    throw e;
   }
-
-  await prisma.review.create({
-    data: { versionId: version.id, reviewerId: user.id, decision, notes },
-  });
 
   const status =
     decision === "APPROVE" ? "APPROVED" : decision === "REJECT" ? "REJECTED" : "CHANGES_REQUESTED";
