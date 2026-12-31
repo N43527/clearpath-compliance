@@ -135,6 +135,10 @@ export function FindingRow({
         {actionable ? (
           <form action={addComment.bind(null, submissionId)} className="flex gap-1.5">
             <input type="hidden" name="findingId" value={f.id} />
+            {/* Idempotency key, fixed for this render. A double click replays
+                it and the duplicate insert is refused; revalidatePath re-renders
+                with a fresh one, so a genuine second comment is never blocked. */}
+            <input type="hidden" name="requestId" value={crypto.randomUUID()} />
             <input
               name="body"
               required

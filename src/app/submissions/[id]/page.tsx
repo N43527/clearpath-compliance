@@ -389,6 +389,8 @@ export default async function SubmissionDetail({
               Raise a finding the screens missed ›
             </summary>
             <form action={addFinding.bind(null, submission.id)} className="mt-3 grid gap-2.5 sm:grid-cols-2">
+              {/* One idempotency key per render; see Comment.requestId. */}
+              <input type="hidden" name="requestId" value={crypto.randomUUID()} />
               <Field label="Title" required>
                 <input name="title" required className={inputClass} placeholder="Claim needs substantiation" />
               </Field>
@@ -471,6 +473,8 @@ export default async function SubmissionDetail({
         )}
         <form action={addComment.bind(null, submission.id)} className="mt-3 space-y-2 border-t border-slate-100 pt-3">
           <textarea name="body" rows={2} required placeholder="Add a comment…" className={inputClass} />
+          {/* See Finding.tsx: one idempotency key per render, refreshed on revalidate. */}
+          <input type="hidden" name="requestId" value={crypto.randomUUID()} />
           <div className="flex items-center justify-between">
             {isStaff ? (
               <label className="flex items-center gap-1.5 text-xs text-slate-500">

@@ -255,33 +255,34 @@ export async function addFinding(submissionId: string, formData: FormData) {
   // Burst protection. A reviewer who gets no feedback from the button presses
   // it again, and two identical findings on one ad is worse than none: the
   // partner reads it as the tool being confused, and the second one has to be
-  // dismissed by hand. Matching on title rather than a time window because
-  // the same title twice on one version is never intentional.
-  const duplicate = await prisma.finding.findFirst({
-    where: {
-      versionId: version.id,
-      source: "REVIEWER",
-      title,
-      status: { not: "DISMISSED" },
-    },
-    select: { id: true },
-  });
-  if (duplicate) {
-    revalidatePath(`/submissions/${submissionId}`);
-    return;
+  // dismissed by hand.
+  //
+  // The guard is a unique constraint on an idempotency key the form mints per
+  // render, not a read beforehand -- checking first loses the race it exists
+  // for. Keying on title was the earlier attempt and was wrong: two findings
+  // may legitimately share a title while citing different excerpts, so it
+  // blocked real input to stop a double click.
+  try {
+    await prisma.finding.create({
+      data: {
+        versionId: version.id,
+        source: "REVIEWER",
+        severity: (String(formData.get("severity")) || "MEDIUM") as "BLOCKER",
+        status: "ACCEPTED",
+        title,
+        detail: String(formData.get("detail") ?? ""),
+        suggestion: String(formData.get("suggestion") ?? "") || undefined,
+        requestId: String(formData.get("requestId") ?? "") || null,
+      },
+    });
+  } catch (e) {
+    if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") {
+      // This exact submission already landed. The first press did the work.
+      revalidatePath(`/submissions/${submissionId}`);
+      return;
+    }
+    throw e;
   }
-
-  await prisma.finding.create({
-    data: {
-      versionId: version.id,
-      source: "REVIEWER",
-      severity: (String(formData.get("severity")) || "MEDIUM") as "BLOCKER",
-      status: "ACCEPTED",
-      title,
-      detail: String(formData.get("detail") ?? ""),
-      suggestion: String(formData.get("suggestion") ?? "") || undefined,
-    },
-  });
 
   await recordAudit("FINDING_ADDED", `Reviewer raised: ${title}`, { submissionId, actorId: user.id });
   revalidatePath(`/submissions/${submissionId}`);
@@ -295,25 +296,27 @@ export async function addComment(submissionId: string, formData: FormData) {
   const internal = user.role !== "PARTNER" && formData.get("internal") === "on";
   const findingId = String(formData.get("findingId") ?? "") || null;
 
-  // Same burst protection: identical text from the same author within a
-  // minute is a double click, not two comments.
-  const echo = await prisma.comment.findFirst({
-    where: {
-      submissionId,
-      authorId: user.id,
-      body,
-      createdAt: { gt: new Date(Date.now() - 60_000) },
-    },
-    select: { id: true },
-  });
-  if (echo) {
-    revalidatePath(`/submissions/${submissionId}`);
-    return;
-  }
+  // A double click replays the same form, so it carries the same requestId and
+  // the second insert loses to the unique constraint. The previous guard --
+  // identical text from one author within a minute -- was racy (two clicks
+  // arriving together both read nothing) and, worse, wrong: it did not filter
+  // on findingId, so "fix grammar" on one finding silently swallowed the same
+  // note on another. Short comments repeat on purpose; only a replayed request
+  // is a duplicate, and the client is the only party that knows which is which.
+  const requestId = String(formData.get("requestId") ?? "") || null;
 
-  await prisma.comment.create({
-    data: { submissionId, authorId: user.id, body, internal, findingId },
-  });
+  try {
+    await prisma.comment.create({
+      data: { submissionId, authorId: user.id, body, internal, findingId, requestId },
+    });
+  } catch (e) {
+    if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") {
+      // This exact submission already landed. Nothing more to do.
+      revalidatePath(`/submissions/${submissionId}`);
+      return;
+    }
+    throw e;
+  }
 
   // Internal notes are, by definition, not for the partner.
   if (!internal && user.role !== "PARTNER") {

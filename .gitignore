@@ -46,3 +46,6 @@ next-env.d.ts
 
 .env.local
 .vercel
+
+# local perf measurement scripts
+scripts/_perf/
