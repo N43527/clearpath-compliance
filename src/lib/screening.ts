@@ -19,7 +19,9 @@ import type { Channel, Prisma, ProductType } from "@prisma/client";
 import { prisma } from "./prisma";
 import { runDeterministicRules, type CreativeInput } from "./rules";
 import { blendRiskScore, deterministicRiskScore } from "./riskScore";
+import * as Sentry from "@sentry/nextjs";
 import { screenWithAi } from "./ai";
+import { enqueueScreening, runScreeningForVersion } from "./screeningJobs";
 
 /** Hours allowed before a submission is late, by priority. */
 const SLA_HOURS: Record<number, number> = { 1: 4, 2: 24, 3: 72 };
@@ -226,8 +228,10 @@ export type CreateSubmissionInput = {
 
 export async function createSubmission(input: CreateSubmissionInput) {
   const reference = await nextReference();
-  const submission = await prisma.submission.create({
-    data: {
+
+  const submission = await prisma.$transaction(async (tx) => {
+    const created = await tx.submission.create({
+      data: {
       reference,
       title: input.title,
       productType: input.productType,
@@ -248,7 +252,10 @@ export async function createSubmission(input: CreateSubmissionInput) {
         },
       },
     },
-    include: { versions: true },
+      include: { versions: true },
+    });
+    await enqueueScreening(tx, created.versions[0].id);
+    return created;
   });
 
   await recordAudit("SUBMITTED", `${reference} submitted for review.`, {
@@ -256,7 +263,14 @@ export async function createSubmission(input: CreateSubmissionInput) {
     actorId: input.submittedById,
   });
 
-  await screenVersion(submission.versions[0].id, input.submittedById);
+  try {
+    await runScreeningForVersion(submission.versions[0].id, screenVersion, input.submittedById);
+  } catch (e) {
+    Sentry.captureException(e, {
+      tags: { stage: "inline-screen", reference },
+      extra: { submissionId: submission.id, versionId: submission.versions[0].id },
+    });
+  }
 
   // Tell the queue something arrived. Unassigned by definition at this point,
   // so everyone who could pick it up hears about it.
@@ -304,16 +318,20 @@ export async function createRevision(
 
   const versionNo = (last?.versionNo ?? 0) + 1;
 
-  const version = await prisma.submissionVersion.create({
-    data: {
-      submissionId,
-      versionNo,
-      headline: data.headline,
-      bodyCopy: data.bodyCopy,
-      disclosure: data.disclosure,
-      landingUrl: data.landingUrl,
-      changeNote: data.changeNote,
-    },
+  const version = await prisma.$transaction(async (tx) => {
+    const created = await tx.submissionVersion.create({
+      data: {
+        submissionId,
+        versionNo,
+        headline: data.headline,
+        bodyCopy: data.bodyCopy,
+        disclosure: data.disclosure,
+        landingUrl: data.landingUrl,
+        changeNote: data.changeNote,
+      },
+    });
+    await enqueueScreening(tx, created.id);
+    return created;
   });
 
   // Findings fixed in this revision are marked resolved on the prior version,
@@ -331,6 +349,14 @@ export async function createRevision(
   });
 
   await recordAudit("REVISED", `Revision v${versionNo} submitted.`, { submissionId, actorId });
-  await screenVersion(version.id, actorId);
+
+  try {
+    await runScreeningForVersion(version.id, screenVersion, actorId);
+  } catch (e) {
+    Sentry.captureException(e, {
+      tags: { stage: "inline-screen" },
+      extra: { submissionId, versionId: version.id },
+    });
+  }
   return version;
 }
