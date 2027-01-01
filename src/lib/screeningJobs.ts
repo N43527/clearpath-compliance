@@ -1,5 +1,14 @@
-import type { Prisma } from "@prisma/client";
 import { prisma } from "./prisma";
+
+/**
+ * The transaction client as *this* project's client produces it.
+ *
+ * Not `Prisma.TransactionClient`: prisma.ts wraps the client in the retry
+ * extension, which changes its type, so the stock alias does not match and the
+ * assignment is rejected. Deriving the type from the real `$transaction`
+ * signature means it keeps matching if the extension changes.
+ */
+type ScreeningTx = Parameters<Parameters<typeof prisma.$transaction>[0]>[0];
 
 /**
  * Durable recovery for the screening pipeline.
@@ -60,10 +69,7 @@ const MAX_ERROR_CHARS = 2_000;
  * outside a transaction it would be an ordinary second write with a window in
  * between, which is the bug it exists to prevent.
  */
-export function enqueueScreening(
-  tx: Prisma.TransactionClient,
-  versionId: string,
-) {
+export function enqueueScreening(tx: ScreeningTx, versionId: string) {
   return tx.screeningJob.create({ data: { versionId } });
 }
 
@@ -156,6 +162,29 @@ export async function runScreeningJob(
 }
 
 /**
+ * Run the job belonging to a version.
+ *
+ * versionId is unique on the table, so this is a single indexed lookup. The
+ * alternative -- returning the job id out of the transaction and threading it
+ * through to the call site -- makes every caller carry a value it has no other
+ * use for, to save a query that costs less than a millisecond.
+ *
+ * Returns false when there is no job, which happens only for versions created
+ * before this table existed.
+ */
+export async function runScreeningForVersion(
+  versionId: string,
+  actorId?: string | null,
+): Promise<boolean> {
+  const job = await prisma.screeningJob.findUnique({
+    where: { versionId },
+    select: { id: true },
+  });
+  if (!job) return false;
+  return runScreeningJob(job.id, versionId, actorId);
+}
+
+/**
  * Find work that was dropped and drive it again.
  *
  * Bounded by `limit` because this runs inside a request: an unbounded sweep
@@ -196,6 +225,26 @@ export async function sweepStrandedScreenings(limit = 5) {
   }
 
   return { examined: stranded.length, recovered, failed, limit };
+}
+
+/**
+ * Reset the job for a version that is being screened again on purpose.
+ *
+ * versionId is unique, so a version has one job for its whole life: the job
+ * represents "this version owes a screen", a state, rather than "a screen was
+ * requested", an event. A deliberate re-screen therefore resets the existing
+ * row rather than adding a second one -- including `attempts`, because a
+ * human asking again is new information, not a fourth retry of an old
+ * failure. Without the reset a version that had already burned its attempt
+ * budget could never be re-screened by hand, which is exactly when someone
+ * would want to.
+ */
+export async function requeueScreening(versionId: string) {
+  return prisma.screeningJob.upsert({
+    where: { versionId },
+    create: { versionId },
+    update: { status: "PENDING", attempts: 0, leaseUntil: null, lastError: null, completedAt: null },
+  });
 }
 
 export const SCREENING_JOB_TUNING = { LEASE_MS, GRACE_MS, MAX_ATTEMPTS } as const;

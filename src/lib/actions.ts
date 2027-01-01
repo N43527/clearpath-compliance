@@ -5,7 +5,8 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { auth } from "@/auth";
 import { prisma } from "./prisma";
-import { createRevision, createSubmission, recordAudit, screenVersion } from "./screening";
+import { createRevision, createSubmission, recordAudit } from "./screening";
+import { requeueScreening, runScreeningForVersion } from "./screeningJobs";
 import { Prisma } from "@prisma/client";
 import type { Channel, Decision, ProductType, Role, Severity } from "@prisma/client";
 import {
@@ -331,7 +332,12 @@ export async function rescreen(submissionId: string) {
     orderBy: { versionNo: "desc" },
   });
   if (!version) return;
-  await screenVersion(version.id, user.id);
+
+  // A manual re-screen resets the job before running it, so a version that had
+  // already spent its retry budget can still be screened on request -- which
+  // is precisely when someone would ask.
+  await requeueScreening(version.id);
+  await runScreeningForVersion(version.id, user.id);
   revalidatePath(`/submissions/${submissionId}`);
 }
 
