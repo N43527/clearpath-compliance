@@ -233,6 +233,7 @@ model SubmissionVersion {
 
   findings     Finding[]
   reviews      Review[]
+  screeningJob ScreeningJob?
 
   @@unique([submissionId, versionNo])
 }
@@ -453,4 +454,57 @@ model VerificationToken {
   expires    DateTime
 
   @@unique([identifier, token])
+}
+
+/// The durable record that a version still needs screening.
+///
+/// screenVersion sets the submission to SCREENING before the model call and
+/// writes findings after it, so a function killed in between -- a deploy, a
+/// timeout, an OOM -- leaves a row that nothing retries and, before this
+/// table, nothing reported. The work was only ever recorded in the call stack.
+///
+/// This row is written in the same transaction as the version it refers to,
+/// which is what makes it an outbox rather than a hopeful second write: there
+/// is no instant at which a version exists without a job, so the work cannot
+/// be lost even if the process dies immediately after the commit.
+///
+/// Recovery is lease-based. A worker claims the job by setting leaseUntil into
+/// the future; if it dies, the lease expires and the job becomes claimable
+/// again. That makes delivery at-least-once, not exactly-once -- a lease can
+/// expire on work that actually succeeded. Re-running screenVersion is safe
+/// because it deletes and rebuilds the RULE and AI findings, so a second run
+/// converges on the same state. The idempotency is the precondition for the
+/// whole design, not a happy accident.
+model ScreeningJob {
+  id         String    @id @default(cuid())
+  versionId  String    @unique
+  version    SubmissionVersion @relation(fields: [versionId], references: [id], onDelete: Cascade)
+
+  status     ScreeningJobStatus @default(PENDING)
+
+  /// Held by whichever worker claimed it. A claim is only valid until this
+  /// time, so a dead worker releases its work without anyone intervening.
+  leaseUntil DateTime?
+
+  /// Counted so that a job which fails for a deterministic reason -- a version
+  /// whose content the model will always refuse -- stops rather than being
+  /// retried forever at a few cents a go.
+  attempts   Int       @default(0)
+
+  /// Last failure, kept for the diagnostics endpoint. Truncated at write time.
+  lastError  String?   @db.Text
+
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+  completedAt DateTime?
+
+  /// The sweep reads by status and lease, in that order.
+  @@index([status, leaseUntil])
+}
+
+enum ScreeningJobStatus {
+  PENDING    // waiting, or released by an expired lease
+  RUNNING    // claimed, lease valid
+  DONE
+  FAILED     // gave up after too many attempts; needs a human
 }
