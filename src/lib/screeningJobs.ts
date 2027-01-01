@@ -102,6 +102,26 @@ export async function runScreeningJob(
   }
 }
 
+export async function runScreeningForVersion(
+  versionId: string,
+  actorId?: string | null,
+): Promise<boolean> {
+  const job = await prisma.screeningJob.findUnique({
+    where: { versionId },
+    select: { id: true },
+  });
+  if (!job) return false;
+  return runScreeningJob(job.id, versionId, actorId);
+}
+
+export async function requeueScreening(versionId: string) {
+  return prisma.screeningJob.upsert({
+    where: { versionId },
+    create: { versionId },
+    update: { status: "PENDING", attempts: 0, leaseUntil: null, lastError: null, completedAt: null },
+  });
+}
+
 export async function sweepStrandedScreenings(limit = SWEEP_LIMIT) {
   const parked = await parkExhaustedScreeningJobs();
 
