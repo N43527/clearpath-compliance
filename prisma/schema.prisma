@@ -233,6 +233,7 @@ model SubmissionVersion {
 
   findings     Finding[]
   reviews      Review[]
+  screeningJob ScreeningJob?
 
   @@unique([submissionId, versionNo])
 }
@@ -453,4 +454,28 @@ model VerificationToken {
   expires    DateTime
 
   @@unique([identifier, token])
+}
+
+model ScreeningJob {
+  id          String    @id @default(cuid())
+  versionId   String    @unique
+  version     SubmissionVersion @relation(fields: [versionId], references: [id], onDelete: Cascade)
+
+  status      ScreeningJobStatus @default(PENDING)
+  leaseUntil  DateTime?
+  attempts    Int       @default(0)
+  lastError   String?   @db.Text
+
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  completedAt DateTime?
+
+  @@index([status, leaseUntil])
+}
+
+enum ScreeningJobStatus {
+  PENDING
+  RUNNING
+  DONE
+  FAILED
 }
