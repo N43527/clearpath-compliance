@@ -8,6 +8,7 @@ import {
   releaseScreeningJob,
   requeueScreening,
   sweepStrandedScreenings,
+  parkExhaustedScreeningJobs,
   SCREENING_JOB_TUNING,
 } from "../screeningJobs";
 
@@ -154,6 +155,47 @@ describe("screening job lifecycle", { skip: ENABLED ? false : "set RUN_DB_TESTS=
     assert.equal(job?.attempts, 0);
     assert.equal(job?.lastError, null);
     assert.equal(await claimScreeningJob(jobId), true);
+  });
+
+  test("a job that died on its last attempt is parked as FAILED, not left in RUNNING", async () => {
+    const { jobId } = await newJob(911);
+    await prisma.screeningJob.update({
+      where: { id: jobId },
+      data: {
+        status: "RUNNING",
+        attempts: SCREENING_JOB_TUNING.MAX_ATTEMPTS,
+        leaseUntil: new Date(Date.now() - 60_000),
+      },
+    });
+
+    assert.equal(await claimScreeningJob(jobId), false);
+
+    const parked = await parkExhaustedScreeningJobs();
+    assert.ok(parked >= 1);
+
+    const job = await prisma.screeningJob.findUnique({ where: { id: jobId } });
+    assert.equal(job?.status, "FAILED");
+    assert.equal(job?.leaseUntil, null);
+    assert.match(job?.lastError ?? "", /Attempt limit reached/);
+  });
+
+  test("parking does not overwrite an error the worker already recorded", async () => {
+    const { jobId } = await newJob(912);
+    await prisma.screeningJob.update({
+      where: { id: jobId },
+      data: {
+        status: "RUNNING",
+        attempts: SCREENING_JOB_TUNING.MAX_ATTEMPTS,
+        leaseUntil: new Date(Date.now() - 60_000),
+        lastError: "neon went away",
+      },
+    });
+
+    await parkExhaustedScreeningJobs();
+
+    const job = await prisma.screeningJob.findUnique({ where: { id: jobId } });
+    assert.equal(job?.status, "FAILED");
+    assert.equal(job?.lastError, "neon went away");
   });
 
   test("the sweep leaves brand-new jobs to the inline screen", async () => {
