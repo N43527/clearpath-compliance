@@ -265,6 +265,7 @@ export default async function PartnerView({ params }: { params: Promise<{ token:
               </ul>
             )}
             <form action={commentViaLink.bind(null, token)} className="border-t border-slate-100 p-3">
+              <input type="hidden" name="requestId" value={crypto.randomUUID()} />
               <textarea
                 name="body"
                 rows={2}

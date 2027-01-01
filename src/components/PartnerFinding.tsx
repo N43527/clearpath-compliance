@@ -111,6 +111,7 @@ export function PartnerFinding({
                 ) : null}
                 <form action={commentViaLink.bind(null, token)} className="flex gap-1.5">
                   <input type="hidden" name="findingId" value={finding.id} />
+                  <input type="hidden" name="requestId" value={crypto.randomUUID()} />
                   <input
                     name="body"
                     required

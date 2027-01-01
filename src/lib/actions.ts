@@ -8,6 +8,15 @@ import { prisma } from "./prisma";
 import { createRevision, createSubmission, recordAudit, screenVersion } from "./screening";
 import { Prisma } from "@prisma/client";
 import type { Channel, Decision, ProductType, Role, Severity } from "@prisma/client";
+import {
+  addCommentSchema,
+  addFindingSchema,
+  commentViaLinkSchema,
+  decideSchema,
+  parseForm,
+  reviseSchema,
+  updateFindingSchema,
+} from "./validation";
 
 async function requireUser(roles?: Role[]) {
   const session = await auth();
@@ -69,16 +78,7 @@ export async function submitCreative(formData: FormData) {
 
 export async function reviseCreative(submissionId: string, formData: FormData) {
   const user = await requireUser();
-  const bodyCopy = String(formData.get("bodyCopy") ?? "");
-  if (bodyCopy.trim().length < 10) throw new Error("Body copy is required.");
-
-  await createRevision(submissionId, user.id, {
-    headline: String(formData.get("headline") ?? "") || undefined,
-    bodyCopy,
-    disclosure: String(formData.get("disclosure") ?? "") || undefined,
-    landingUrl: String(formData.get("landingUrl") ?? "") || undefined,
-    changeNote: String(formData.get("changeNote") ?? "") || undefined,
-  });
+  await createRevision(submissionId, user.id, parseForm(reviseSchema, formData));
 
   revalidatePath(`/submissions/${submissionId}`);
   revalidatePath("/queue");
@@ -149,11 +149,9 @@ export async function assignSubmission(submissionId: string, reviewerId: string 
 
 export async function decide(submissionId: string, formData: FormData) {
   const user = await requireUser(["REVIEWER", "MANAGER", "ADMIN"]);
-  const decision = String(formData.get("decision") ?? "") as Decision;
-  if (!["APPROVE", "REQUEST_CHANGES", "REJECT"].includes(decision)) {
-    throw new Error("Unknown decision.");
-  }
-  const notes = String(formData.get("notes") ?? "") || undefined;
+  // The enum is checked by the schema, so `decision` arrives as the union type
+  // rather than a string asserted into it.
+  const { decision, notes } = parseForm(decideSchema, formData);
 
   const version = await prisma.submissionVersion.findFirst({
     where: { submissionId },
@@ -249,8 +247,10 @@ export async function addFinding(submissionId: string, formData: FormData) {
   });
   if (!version) throw new Error("No version to annotate.");
 
-  const title = String(formData.get("title") ?? "").trim();
-  if (!title) throw new Error("A finding needs a title.");
+  const { title, severity, detail, suggestion, requestId } = parseForm(
+    addFindingSchema,
+    formData,
+  );
 
   // Burst protection. A reviewer who gets no feedback from the button presses
   // it again, and two identical findings on one ad is worse than none: the
@@ -267,12 +267,12 @@ export async function addFinding(submissionId: string, formData: FormData) {
       data: {
         versionId: version.id,
         source: "REVIEWER",
-        severity: (String(formData.get("severity")) || "MEDIUM") as "BLOCKER",
+        severity,
         status: "ACCEPTED",
         title,
-        detail: String(formData.get("detail") ?? ""),
-        suggestion: String(formData.get("suggestion") ?? "") || undefined,
-        requestId: String(formData.get("requestId") ?? "") || null,
+        detail,
+        suggestion,
+        requestId,
       },
     });
   } catch (e) {
@@ -290,11 +290,11 @@ export async function addFinding(submissionId: string, formData: FormData) {
 
 export async function addComment(submissionId: string, formData: FormData) {
   const user = await requireUser();
-  const body = String(formData.get("body") ?? "").trim();
+  const parsed = parseForm(addCommentSchema, formData);
+  const { body, findingId, requestId } = parsed;
   if (!body) return;
   // Only staff may post internal notes; a partner's "internal" flag is ignored.
-  const internal = user.role !== "PARTNER" && formData.get("internal") === "on";
-  const findingId = String(formData.get("findingId") ?? "") || null;
+  const internal = user.role !== "PARTNER" && parsed.internal;
 
   // A double click replays the same form, so it carries the same requestId and
   // the second insert loses to the unique constraint. The previous guard --
@@ -303,7 +303,6 @@ export async function addComment(submissionId: string, formData: FormData) {
   // on findingId, so "fix grammar" on one finding silently swallowed the same
   // note on another. Short comments repeat on purpose; only a replayed request
   // is a duplicate, and the client is the only party that knows which is which.
-  const requestId = String(formData.get("requestId") ?? "") || null;
 
   try {
     await prisma.comment.create({
@@ -442,13 +441,12 @@ export async function reviseViaLink(token: string, formData: FormData) {
     throw new Error("This ad has already been settled and can no longer be changed.");
   }
 
-  const bodyCopy = String(formData.get("bodyCopy") ?? "");
-  if (bodyCopy.trim().length < 10) throw new Error("Body copy is required.");
+  const { bodyCopy, headline, disclosure } = parseForm(reviseSchema, formData);
 
   await createRevision(link.submissionId, submission.submittedById, {
-    headline: String(formData.get("headline") ?? "") || undefined,
+    headline,
     bodyCopy,
-    disclosure: String(formData.get("disclosure") ?? "") || undefined,
+    disclosure,
     changeNote: "Revised by the partner via a share link.",
   });
 
@@ -507,12 +505,11 @@ export async function updateFinding(findingId: string, formData: FormData) {
   });
   if (!existing) throw new Error("Unknown finding.");
 
-  const title = String(formData.get("title") ?? "").trim();
-  const detail = String(formData.get("detail") ?? "").trim();
-  const suggestion = String(formData.get("suggestion") ?? "").trim();
-  const excerpt = String(formData.get("excerpt") ?? "").trim();
-  const severity = String(formData.get("severity") ?? existing.severity);
-  if (!title) throw new Error("A finding needs a title.");
+  const edit = parseForm(updateFindingSchema, formData);
+  const { title, detail, suggestion, excerpt } = edit;
+  // An absent severity means "leave it as it is", which is what the edit form
+  // sends when the reviewer only changed the wording.
+  const severity = edit.severity ?? existing.severity;
 
   await prisma.finding.update({
     where: { id: findingId },
@@ -521,7 +518,7 @@ export async function updateFinding(findingId: string, formData: FormData) {
       detail,
       suggestion: suggestion || null,
       excerpt: excerpt || null,
-      severity: severity as "BLOCKER",
+      severity,
       editedAt: new Date(),
       editedById: user.id,
       // Capture the machine's wording the first time it is changed, not on
@@ -549,9 +546,8 @@ export async function commentViaLink(token: string, formData: FormData) {
   const link = await resolveShareLink(token);
   if (!link.ok) throw new Error("This link is no longer valid.");
 
-  const body = String(formData.get("body") ?? "").trim();
+  const { body, findingId, requestId } = parseForm(commentViaLinkSchema, formData);
   if (!body) return;
-  const findingId = String(formData.get("findingId") ?? "") || null;
 
   const submission = await prisma.submission.findUnique({
     where: { id: link.submissionId },
@@ -569,28 +565,29 @@ export async function commentViaLink(token: string, formData: FormData) {
     if (!owns) throw new Error("Unknown finding.");
   }
 
-  const echo = await prisma.comment.findFirst({
-    where: {
-      submissionId: link.submissionId,
-      body,
-      createdAt: { gt: new Date(Date.now() - 60_000) },
-    },
-    select: { id: true },
-  });
-  if (echo) {
-    revalidatePath(`/p/${token}`);
-    return;
+  // Same guard as addComment, for the same reason. This path still carried the
+  // 60-second echo check after the staff path dropped it, so a partner writing
+  // "fixed" against two different findings had the second one silently
+  // swallowed -- the check never filtered on findingId. Only a replayed
+  // request is a duplicate; repeated text is not.
+  try {
+    await prisma.comment.create({
+      data: {
+        submissionId: link.submissionId,
+        authorId: submission.submittedById,
+        body,
+        internal: false,
+        findingId,
+        requestId,
+      },
+    });
+  } catch (e) {
+    if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") {
+      revalidatePath(`/p/${token}`);
+      return;
+    }
+    throw e;
   }
-
-  await prisma.comment.create({
-    data: {
-      submissionId: link.submissionId,
-      authorId: submission.submittedById,
-      body,
-      internal: false,
-      findingId,
-    },
-  });
   await recordAudit("PARTNER_COMMENT", "Partner replied via their link.", {
     submissionId: link.submissionId,
     actorId: submission.submittedById,

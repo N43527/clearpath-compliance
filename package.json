@@ -19,6 +19,7 @@
     "@neon/config": "^1.16.0",
     "@neon/env": "^2.1.27",
     "@prisma/client": "^6.19.3",
+    "@sentry/nextjs": "^11.30.0",
     "bcryptjs": "^3.0.3",
     "next": "16.5.3",
     "next-auth": "^5.0.0-beta.32",
