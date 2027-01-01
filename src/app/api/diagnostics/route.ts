@@ -54,6 +54,22 @@ export async function GET(request: Request) {
     take: 20,
   });
 
+  // The job table is the durable record of work owed. Its shape is the fastest
+  // read on whether the pipeline is healthy: anything sitting in PENDING or
+  // RUNNING past its lease is work that was dropped, and anything in FAILED has
+  // spent its retries and needs a person.
+  const jobs = await prisma.screeningJob.groupBy({
+    by: ["status"],
+    _count: { _all: true },
+  });
+  const byStatus = Object.fromEntries(jobs.map((j) => [j.status, j._count._all]));
+  const failed = await prisma.screeningJob.findMany({
+    where: { status: "FAILED" },
+    select: { versionId: true, attempts: true, lastError: true },
+    orderBy: { updatedAt: "desc" },
+    take: 10,
+  });
+
   return Response.json({
     observability: {
       // Whether register() had a DSN to work with. A missing DSN is a valid
@@ -70,6 +86,12 @@ export async function GET(request: Request) {
         reference: s.reference,
         stuckForMinutes: Math.round((Date.now() - s.updatedAt.getTime()) / 60_000),
       })),
+    },
+    screeningJobs: {
+      byStatus,
+      // Should be empty. Each entry is a version the pipeline gave up on.
+      failed,
+      sweep: "/api/cron/sweep-screenings",
     },
     aiBudget: {
       // Process-local on purpose, and therefore per-instance. It stops a
