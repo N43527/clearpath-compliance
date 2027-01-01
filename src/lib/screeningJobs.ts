@@ -3,14 +3,16 @@ import { prisma } from "./prisma";
 
 type ScreeningTx = Parameters<Parameters<typeof prisma.$transaction>[0]>[0];
 
+export type ScreenWork = (versionId: string, actorId?: string | null) => Promise<unknown>;
+
 const LEASE_MS = 2 * 60 * 1000;
 const GRACE_MS = 2 * 60 * 1000;
 const MAX_ATTEMPTS = 3;
 const MAX_ERROR_CHARS = 2_000;
 
-const SCREEN_P95_MS = 7_000;
-const SWEEP_BUDGET_MS = 40_000;
-const SWEEP_LIMIT = Math.floor(SWEEP_BUDGET_MS / SCREEN_P95_MS);
+const FUNCTION_LIMIT_MS = 300_000;
+const SWEEP_DEADLINE_MS = FUNCTION_LIMIT_MS / 2;
+const SWEEP_BATCH = 50;
 
 export function enqueueScreening(tx: ScreeningTx, versionId: string) {
   return tx.screeningJob.create({ data: { versionId } });
@@ -86,14 +88,13 @@ export async function parkExhaustedScreeningJobs() {
 export async function runScreeningJob(
   jobId: string,
   versionId: string,
+  work: ScreenWork,
   actorId?: string | null,
 ): Promise<boolean> {
   if (!(await claimScreeningJob(jobId))) return false;
 
-  const { screenVersion } = await import("./screening");
-
   try {
-    await screenVersion(versionId, actorId);
+    await work(versionId, actorId);
     await completeScreeningJob(jobId);
     return true;
   } catch (e) {
@@ -104,6 +105,7 @@ export async function runScreeningJob(
 
 export async function runScreeningForVersion(
   versionId: string,
+  work: ScreenWork,
   actorId?: string | null,
 ): Promise<boolean> {
   const job = await prisma.screeningJob.findUnique({
@@ -111,7 +113,7 @@ export async function runScreeningForVersion(
     select: { id: true },
   });
   if (!job) return false;
-  return runScreeningJob(job.id, versionId, actorId);
+  return runScreeningJob(job.id, versionId, work, actorId);
 }
 
 export async function requeueScreening(versionId: string) {
@@ -122,8 +124,12 @@ export async function requeueScreening(versionId: string) {
   });
 }
 
-export async function sweepStrandedScreenings(limit = SWEEP_LIMIT) {
+export async function sweepStrandedScreenings(
+  work: ScreenWork,
+  deadlineMs = SWEEP_DEADLINE_MS,
+) {
   const parked = await parkExhaustedScreeningJobs();
+  const startedAt = Date.now();
 
   const cutoff = new Date(Date.now() - GRACE_MS);
   const stranded = await prisma.screeningJob.findMany({
@@ -135,15 +141,22 @@ export async function sweepStrandedScreenings(limit = SWEEP_LIMIT) {
     },
     select: { id: true, versionId: true },
     orderBy: { createdAt: "asc" },
-    take: limit,
+    take: SWEEP_BATCH,
   });
 
   const recovered: string[] = [];
   const failed: { versionId: string; error: string }[] = [];
+  let examined = 0;
+  let ranOutOfTime = false;
 
   for (const job of stranded) {
+    if (Date.now() - startedAt >= deadlineMs) {
+      ranOutOfTime = true;
+      break;
+    }
+    examined += 1;
     try {
-      if (await runScreeningJob(job.id, job.versionId)) recovered.push(job.versionId);
+      if (await runScreeningJob(job.id, job.versionId, work)) recovered.push(job.versionId);
     } catch (e) {
       failed.push({
         versionId: job.versionId,
@@ -152,7 +165,15 @@ export async function sweepStrandedScreenings(limit = SWEEP_LIMIT) {
     }
   }
 
-  return { examined: stranded.length, recovered, failed, parked, limit };
+  return {
+    examined,
+    pending: stranded.length - examined,
+    recovered,
+    failed,
+    parked,
+    ranOutOfTime,
+    elapsedMs: Date.now() - startedAt,
+  };
 }
 
-export const SCREENING_JOB_TUNING = { LEASE_MS, GRACE_MS, MAX_ATTEMPTS, SWEEP_LIMIT } as const;
+export const SCREENING_JOB_TUNING = { LEASE_MS, GRACE_MS, MAX_ATTEMPTS, SWEEP_DEADLINE_MS, SWEEP_BATCH } as const;

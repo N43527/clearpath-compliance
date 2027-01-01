@@ -1,5 +1,6 @@
 import * as Sentry from "@sentry/nextjs";
 import { auth } from "@/auth";
+import { screenVersion } from "@/lib/screening";
 import { sweepStrandedScreenings } from "@/lib/screeningJobs";
 
 export async function GET(request: Request) {
@@ -18,7 +19,7 @@ export async function GET(request: Request) {
     }
   }
 
-  const result = await sweepStrandedScreenings();
+  const result = await sweepStrandedScreenings(screenVersion);
 
   if (result.recovered.length || result.failed.length) {
     Sentry.captureMessage(
