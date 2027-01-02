@@ -13,8 +13,6 @@ import {
 } from "../screeningJobs";
 
 const ENABLED = process.env.RUN_DB_TESTS === "1";
-
-const noopWork = async () => {};
 const REFERENCE = `TEST-${Date.now()}`;
 
 let submissionId = "";
@@ -202,7 +200,7 @@ describe("screening job lifecycle", { skip: ENABLED ? false : "set RUN_DB_TESTS=
 
   test("the sweep leaves brand-new jobs to the inline screen", async () => {
     const { versionId } = await newJob(910);
-    const result = await sweepStrandedScreenings(noopWork);
+    const result = await sweepStrandedScreenings();
     assert.ok(!result.recovered.includes(versionId));
   });
 });
