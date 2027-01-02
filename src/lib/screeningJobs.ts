@@ -103,7 +103,6 @@ export async function runScreeningJob(
 
 export async function runScreeningForVersion(
   versionId: string,
-  work: ScreenWork,
   actorId?: string | null,
 ): Promise<boolean> {
   const job = await prisma.screeningJob.findUnique({
@@ -111,7 +110,7 @@ export async function runScreeningForVersion(
     select: { id: true },
   });
   if (!job) return false;
-  return runScreeningJob(job.id, versionId, work, actorId);
+  return runScreeningJob(job.id, versionId, actorId);
 }
 
 export async function requeueScreening(versionId: string) {

@@ -264,7 +264,7 @@ export async function createSubmission(input: CreateSubmissionInput) {
   });
 
   try {
-    await runScreeningForVersion(submission.versions[0].id, screenVersion, input.submittedById);
+    await runScreeningForVersion(submission.versions[0].id, input.submittedById);
   } catch (e) {
     Sentry.captureException(e, {
       tags: { stage: "inline-screen", reference },
@@ -351,7 +351,7 @@ export async function createRevision(
   await recordAudit("REVISED", `Revision v${versionNo} submitted.`, { submissionId, actorId });
 
   try {
-    await runScreeningForVersion(version.id, screenVersion, actorId);
+    await runScreeningForVersion(version.id, actorId);
   } catch (e) {
     Sentry.captureException(e, {
       tags: { stage: "inline-screen" },

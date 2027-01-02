@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { auth } from "@/auth";
 import { prisma } from "./prisma";
-import { createRevision, createSubmission, recordAudit, screenVersion } from "./screening";
+import { createRevision, createSubmission, recordAudit } from "./screening";
 import { requeueScreening, runScreeningForVersion } from "./screeningJobs";
 import { Prisma } from "@prisma/client";
 import type { Channel, Decision, ProductType, Role, Severity } from "@prisma/client";
@@ -333,7 +333,7 @@ export async function rescreen(submissionId: string) {
   });
   if (!version) return;
   await requeueScreening(version.id);
-  await runScreeningForVersion(version.id, screenVersion, user.id);
+  await runScreeningForVersion(version.id, user.id);
   revalidatePath(`/submissions/${submissionId}`);
 }
 
