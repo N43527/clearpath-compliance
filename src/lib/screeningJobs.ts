@@ -1,9 +1,8 @@
 import type { Prisma } from "@prisma/client";
 import { prisma } from "./prisma";
+import { screenVersion } from "./screening";
 
 type ScreeningTx = Parameters<Parameters<typeof prisma.$transaction>[0]>[0];
-
-export type ScreenWork = (versionId: string, actorId?: string | null) => Promise<unknown>;
 
 const LEASE_MS = 2 * 60 * 1000;
 const GRACE_MS = 2 * 60 * 1000;
@@ -88,13 +87,12 @@ export async function parkExhaustedScreeningJobs() {
 export async function runScreeningJob(
   jobId: string,
   versionId: string,
-  work: ScreenWork,
   actorId?: string | null,
 ): Promise<boolean> {
   if (!(await claimScreeningJob(jobId))) return false;
 
   try {
-    await work(versionId, actorId);
+    await screenVersion(versionId, actorId);
     await completeScreeningJob(jobId);
     return true;
   } catch (e) {
@@ -104,10 +102,7 @@ export async function runScreeningJob(
 }
 
 
-export async function sweepStrandedScreenings(
-  work: ScreenWork,
-  deadlineMs = SWEEP_DEADLINE_MS,
-) {
+export async function sweepStrandedScreenings(deadlineMs = SWEEP_DEADLINE_MS) {
   const parked = await parkExhaustedScreeningJobs();
   const startedAt = Date.now();
 
@@ -136,7 +131,7 @@ export async function sweepStrandedScreenings(
     }
     examined += 1;
     try {
-      if (await runScreeningJob(job.id, job.versionId, work)) recovered.push(job.versionId);
+      if (await runScreeningJob(job.id, job.versionId)) recovered.push(job.versionId);
     } catch (e) {
       failed.push({
         versionId: job.versionId,
